@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.6
+
+- Smoother, more natural SMD solder joints:
+  - **Chip parts:** no spikes at the end-cap corners. Side fillets are now
+    low menisci, about as tall as they reach past the cap.
+  - **Lands:** no raised ridges at the rounded corners. Fillets are trimmed
+    to the land outline instead.
+  - **SOT and gull-wing leads:** no lumps along the foot or at the heel.
+  - **QFN and DFN pads:** a clean wedge at the flank across the whole pad,
+    with a thin layer under the terminal, so no pillow look and no
+    wrinkles.
+- Solder joints build about 35 % faster, with 30 % fewer triangles than
+  0.8.5.
+
 ## 0.8.5
 
 - More realistic SMD solder joints, matched to photos of reflowed joints and
