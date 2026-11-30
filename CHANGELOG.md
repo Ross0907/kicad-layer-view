@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.8.7
+
+- **No more vanishing board when zooming with live ray tracing.** A large zoom
+  replayed ray-trace kernels recorded for the old camera clip range, so every
+  ray started past the board or stopped short of it. The clip range is now
+  part of the recording key. Zooming out also keeps the current range for
+  longer, so fewer zooms need a new recording.
+- **Smooth, sharp OpenGL view at well over 60 fps.** The viewport now
+  supersamples by default (true SSAA, not FXAA) with exact dual depth peeling
+  inside it. That gives no jagged or crawling edges while you orbit, and it is
+  faster on large boards: 119 fps flat and 91 fps exploded on a 17.5 M
+  triangle board, up from 95 and 82. Very large windows (over 3840 × 2400
+  pixels) use high-quality FXAA.
+- **Faster live ray tracing start:**
+  - The renderer loads in the background a few seconds after a board opens,
+    while the view rests.
+  - Turning ray tracing off and on again reuses the prepared scene, so it
+    comes back almost at once (0.14 s instead of a full rebuild). GPU memory
+    is released if it stays off for 90 s.
+  - The scene build no longer scans every vertex for the scene bounds.
+- **More solder on large parts.** Fillets on big chip parts and inductors now
+  reach 0.65–0.9 mm (they were capped at 0.5 mm), with a realistic 0.15 mm
+  stencil and more of the paste flowing to the toe.
+- **The SMA connector is its own gold in the ray tracer.** It used measured
+  gold, which turned reddish orange in its threads and barrel; it now uses the
+  model's pale gold, as in the OpenGL view.
+
 ## 0.8.6
 
 - Smoother, more natural SMD solder joints:

@@ -132,8 +132,8 @@ def test_chip_fillet_covers_only_the_exposed_toe_and_rises_up_the_end_face():
     # About 60 % of the termination, limited by the paste (1 mm land, 0.5 mm toe).
     assert left["height"] == pytest.approx(_expected_fillet(terminal, left), abs=.005)
     assert .25 <= left["height"] <= .4
-    # The paste check: a 1 x 1.3 mm land printed 0.13 mm thick feeds about this much.
-    assert solder.paste_limit(1., 1.3, 0., .5, .625) == pytest.approx(.27, abs=.01)
+    # The paste check: a 1 x 1.3 mm land printed 0.15 mm thick feeds about this much.
+    assert solder.paste_limit(1., 1.3, 0., .5, .625) == pytest.approx(.42, abs=.01)
     assert left["terminal"] == pytest.approx(.625, abs=.02)  # the part's own width
     # The fillet runs along the end cap band only: never under the body.
     assert -.5 < left["under"] < left["toe"]

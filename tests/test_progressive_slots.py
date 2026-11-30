@@ -213,6 +213,23 @@ def test_single_samples_replay_the_frozen_render_with_an_opaque_seed(monkeypatch
     assert rendered == [("opaque", 75)] and len(calls) == 2
 
 
+def test_standin_clip_is_part_of_the_frozen_key(monkeypatch):
+    # near/far clip are baked into the recording: a zoom that picks a new clip
+    # must not replay the old one (rays outside the board, an empty frame).
+    keys = []
+
+    def freeze(function, limit=None):
+        return lambda scene, sensor, seed, key: keys.append(key) or np.ones((2, 2, 4))
+    monkeypatch.setattr(progressive_raytrace, "FREEZE_RENDER", True)
+    tracer, _ = _render_fixture(monkeypatch, freeze, kind="standin")
+    tracer._active_slot = {"clip": (1., 32.)}
+    tracer.render_batch(1, display=False)
+    tracer._active_slot = {"clip": (900., 1200.)}
+    tracer.render_batch(1, display=False)
+    assert keys[0][:3] == keys[1][:3] and keys[0] != keys[1]
+    assert keys[1][3] == (900., 1200.)
+
+
 def test_freeze_failure_or_disabled_flag_falls_back_to_plain_render(monkeypatch):
     attempts = []
 
@@ -430,3 +447,20 @@ def test_a_size_prepared_in_perspective_is_prepared_again_for_a_parallel_view(mo
     tracer._update_camera(perspective, 100, 80)
     assert tracer.prewarm_motion(50, 40) is False and len(traced) == 6
     assert (tracer.width, tracer.height) == (100, 80)
+
+
+def test_backend_warmup_runs_once_per_process(monkeypatch):
+    started = []
+
+    class FakeThread:
+        def __init__(self, target, name, daemon):
+            started.append(name)
+
+        def start(self):
+            pass
+    import threading
+    monkeypatch.setattr(threading, "Thread", FakeThread)
+    monkeypatch.setattr(progressive_raytrace, "_warm_started", False)
+    assert progressive_raytrace.warm_backend_async() is True
+    assert progressive_raytrace.warm_backend_async() is False
+    assert started == ["raytrace-warmup"]

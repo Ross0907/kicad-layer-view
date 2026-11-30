@@ -1,7 +1,11 @@
 """Shared test configuration."""
 import functools
+import os
 
 import pytest
+
+# Windows built by tests never warm the optional ray tracer in the background.
+os.environ.setdefault("LAYER_VIEW_NO_RT_WARMUP", "1")
 
 # These run Mitsuba's CPU renderer, whose symbolic loops need Dr.Jit's LLVM
 # backend (an LLVM shared library on the machine). GPU-only installs lack it.

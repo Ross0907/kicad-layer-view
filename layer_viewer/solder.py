@@ -67,13 +67,13 @@ UNDER_TERMINAL_MM = .04
 # toe (a sheared lead end, no fillet required) a small meniscus of about
 # 0.3-0.7 lead thicknesses.
 FILLET_FRACTION, LEAD_TOE_FRACTION = .6, .6
-FILLET_MIN_MM, FILLET_MAX_MM = .04, .5
+FILLET_MIN_MM, FILLET_MAX_MM = .04, 1.
 # A fillet never reaches quite to the terminal top.
 FILLET_TOP = .92
 # Paste volume: a STENCIL_MM print, half of it metal, feeds the joint; most
 # of that (TOE_SHARE) ends up in the toe fillet, whose cross-section is
 # MENISCUS_AREA of its reach x height. Big parts stay at 0.25-0.5 mm.
-STENCIL_MM, METAL_FRACTION, TOE_SHARE = .13, .5, .6
+STENCIL_MM, METAL_FRACTION, TOE_SHARE = .15, .5, .8
 MENISCUS_AREA = .3
 # Side fillets along a chip's cap band: about 0.85 of the end fillet, the
 # band's whole length, ending at its inner edge; along a gull-wing foot about
@@ -151,7 +151,7 @@ THT_PROFILE_STEPS = 11
 THT_CONE_MIX = .12
 BALL_SEGMENTS = 14
 _CACHE_SIZE = 4
-_VERSION = 9
+_VERSION = 10
 
 # Package family tokens must stand alone (an optional one- or two-letter
 # variant prefix such as W/V/HV/T, then a separator, digit or the end), so

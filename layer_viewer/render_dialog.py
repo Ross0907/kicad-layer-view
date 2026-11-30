@@ -95,10 +95,10 @@ class RenderDialog(QDialog):
         antialias = QComboBox()
         modes = ("fxaa_hq", "fxaa", "ssaa", "none")
         antialias.addItems(["FXAA · high quality", "FXAA · standard",
-                            "Supersampling (SSAA) · small boards", "None"])
+                            "Supersampling (SSAA) · best", "None"])
         antialias.setToolTip("Applies while the view moves; a still view is refined with 32 jittered "
-                             "samples. Supersampling needs far more GPU memory and applies only to "
-                             "boards under 3 million triangles; larger boards use high-quality FXAA.")
+                             "samples. Supersampling (the default) gives smooth edges while moving; "
+                             "windows larger than 3840×2400 pixels use high-quality FXAA instead.")
         current = window.viewport.antialiasing
         antialias.setCurrentIndex(modes.index(current) if current in modes else 0)
         antialias.currentIndexChanged.connect(lambda index: window.viewport.set_antialiasing(modes[index]))

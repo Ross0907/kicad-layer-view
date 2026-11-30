@@ -506,20 +506,23 @@ def test_stale_preview_leaves_models_to_the_running_load_and_keeps_the_view(wind
     window.worker = None
 
 
-def test_supersampling_is_never_applied_to_a_large_board(window, monkeypatch):
-    """Supersampling a multi-million-triangle board can exhaust GPU memory."""
+def test_supersampling_is_the_default_and_guarded_by_window_size(window, monkeypatch):
+    """Supersampled framebuffers grow with the window's pixels, not the triangle count."""
     from layer_viewer import viewer as viewer_module
     viewport = window.viewport
-    assert viewport.antialiasing == "fxaa_hq"  # the safe default
-    # Multisampling would drop the translucent solder resist under depth peeling.
+    assert viewport.antialiasing == "ssaa"  # smooth edges while moving
+    assert viewport.effective_antialiasing() == "ssaa"
+    # Multisampling leaves dark fringes at resist openings under depth peeling.
     assert viewport.plotter.render_window.GetMultiSamples() == 0
-    viewport.set_antialiasing("ssaa")
-    assert viewport.effective_antialiasing() == "ssaa"  # the small demo board may use it
-    monkeypatch.setattr(viewer_module, "SSAA_MAX_TRIANGLES", 10)
+    monkeypatch.setattr(viewer_module, "SSAA_MAX_PIXELS", 10)
     viewport.set_antialiasing("ssaa")
     assert viewport.antialiasing == "ssaa" and viewport.effective_antialiasing() == "fxaa_hq"
     assert viewport._applied_antialiasing == "fxaa_hq"
-    viewport.set_antialiasing("fxaa_hq")
+    monkeypatch.setattr(viewer_module, "SSAA_MAX_PIXELS", 10**9)
+    viewport.resize(viewport.width() + 1, viewport.height())  # a resize re-checks the mode
+    QApplication = __import__("qtpy.QtWidgets", fromlist=["QApplication"]).QApplication
+    QApplication.processEvents()
+    assert viewport._applied_antialiasing == "ssaa"
 
 
 def test_still_view_refinement_appears_when_idle_and_clears_on_movement(window):

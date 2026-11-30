@@ -118,7 +118,7 @@ Then use **Layer View — Exploded PCB** on the PCB editor toolbar or under
 | Read | Live boards are read over the IPC API; a content-checked cache skips re-reading saved boards. |
 | Mesh | Each copper layer is a union of tracks, pads and zones minus drill holes, triangulated with exact boundary vertices. Large boards mesh copper in worker processes started while the board is being read; dielectrics, mask and silk mesh in parallel threads. |
 | Reuse | Every layer has a geometry signature; unchanged layers keep their meshes and GPU buffers on live edits and are restored from the on-disk cache in later sessions. |
-| Draw | OpenGL with exact transparency (depth peeling), FXAA while moving and accumulated 32× antialiasing when still; or live path tracing with GPU tone mapping. |
+| Draw | OpenGL with exact transparency (dual depth peeling) and supersampling (SSAA) while moving, accumulated 32× antialiasing when still; or live path tracing with GPU tone mapping. |
 
 Caches live outside your projects (`%LOCALAPPDATA%/KiCadLayerViewer/` on
 Windows) and are size-bounded. Override them with `LAYER_VIEW_CACHE_DIR`,

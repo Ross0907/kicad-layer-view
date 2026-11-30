@@ -39,6 +39,8 @@ REFINE_GPU_SHARE = .65
 MAX_TRACE_PIXELS = 1_600_000
 # Refinement at full resolution starts once the view has rested this long.
 STILL_DELAY_MS = 140
+# Free a paused tracer's GPU memory after ray tracing stays off this long.
+RELEASE_IDLE_MS = 90_000
 # Refinement redisplays (tone map, guided denoise, readback) at these sample
 # counts and the target, else at most every REFINE_DISPLAY_S; at full size a
 # redisplay costs far more than the 2-3 ms frozen sample it shows. A milestone
@@ -436,6 +438,13 @@ class LiveRayController(QObject):
         self.motion_timer.setSingleShot(True)
         self.motion_timer.setInterval(0)
         self.motion_timer.timeout.connect(lambda: self._dispatch(motion=True))
+        # Turning ray tracing off keeps the tracer (scene, BVH, sensor slots,
+        # frozen kernels) so turning it on again is instant; its GPU memory is
+        # freed only if ray tracing stays off.
+        self._release_timer = QTimer(self)
+        self._release_timer.setSingleShot(True)
+        self._release_timer.setInterval(RELEASE_IDLE_MS)
+        self._release_timer.timeout.connect(self._release_worker)
         viewport.scene_changed.connect(self.scene_changed)
         viewport.camera_changed.connect(self.camera_changed)
         viewport.plotter.interactor.installEventFilter(self)
@@ -446,7 +455,13 @@ class LiveRayController(QObject):
         self.enabled = bool(enabled)
         self.enabled_changed.emit(self.enabled)
         if self.enabled:
-            self._scene_dirty = True
+            self._release_timer.stop()
+            # scene_changed() marks the scene dirty even while disabled, and a
+            # released worker rebuilds in _dispatch. Resizes were ignored while
+            # off: after one, no motion size is known to be prepared.
+            if self.worker is None or self._pause_signature() != getattr(self, "_paused_signature", None):
+                self._ready_motion_sizes = set()
+                self._ready_from = self._revision + 1
             self._invalidate()
             self.status.emit("Live ray tracing: preparing the current view…")
         else:
@@ -455,7 +470,9 @@ class LiveRayController(QObject):
             self._hide_overlay()
             self.last_image = None
             if self.worker is not None:
-                self.worker.stop()
+                self.worker.pause()
+                self._paused_signature = self._pause_signature()
+                self._release_timer.start()
             self.status.emit("OpenGL · full native resolution")
 
     @property
@@ -749,6 +766,12 @@ class LiveRayController(QObject):
                          f"{info['samples']}/{info['target']} samples{quality} · "
                          f"{info['seconds']*1000:.0f} ms/frame")
 
+    def _pause_signature(self):
+        """What prepared motion sizes depend on: the traced size and projection."""
+        camera = getattr(getattr(self.viewport, "plotter", None), "camera", None)
+        parallel = camera.GetParallelProjection() if camera is not None else None
+        return self._trace_size(), parallel
+
     def _trace_size(self):
         """Traced film size: the window, capped at MAX_TRACE_PIXELS.
 
@@ -825,8 +848,15 @@ class LiveRayController(QObject):
             self._motion_times = []
             self._motion_warmup = MOTION_WARMUP_FRAMES
 
+    def _release_worker(self):
+        if not self.enabled and self.worker is not None:
+            self.worker.stop()  # _finished drops it; the next enable rebuilds
+
     def _failed(self, message):
         self.set_enabled(False)
+        self._release_timer.stop()
+        if self.worker is not None:
+            self.worker.stop()  # a failed tracer is never reused
         self.status.emit(f"Live ray tracing stopped: {message}")
 
     def _finished(self):
@@ -839,6 +869,7 @@ class LiveRayController(QObject):
 
     def shutdown(self):
         self.enabled = False
+        self._release_timer.stop()
         self.timer.stop()
         self.motion_timer.stop()
         self._hide_overlay()

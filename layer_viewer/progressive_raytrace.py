@@ -47,6 +47,8 @@ _FREEZE_UNSUPPORTED = set()
 # (about 30-70x faster per sample than tracing the orthographic sensor), and
 # at 0.25 degrees the remaining perspective is a fraction of a pixel.
 STANDIN_FOV = .25
+# A kept clip range follows a zoom out to this multiple of STANDIN_FOV.
+STANDIN_ZOOM_OUT = 8
 # Rays start at the near clip, at most this far (normalized scene units) plus
 # a quarter of the camera distance in front of the scene, so float32 hit
 # distances stay small (well below a pixel and the resist thickness).
@@ -104,7 +106,11 @@ def standin_camera(camera, center, scale, clip=None, height_px=None, half_extent
         return distance, 2 * math.degrees(math.atan(half / distance))
     if clip is not None:
         distance, fov = fit(clip[0])
-        if not (STANDIN_FOV / 32 <= fov <= STANDIN_FOV * 2 and clip[1] >= distance + radius
+        # Zooming out keeps the range up to 8x the base field of view: the
+        # ``required`` distance still holds every depth within a pixel of its
+        # parallel position, and fewer new ranges mean fewer kernel recordings
+        # (each new range records and compiles, ~1-4 s, on its first frames).
+        if not (STANDIN_FOV / 32 <= fov <= STANDIN_FOV * STANDIN_ZOOM_OUT and clip[1] >= distance + radius
                 and distance >= required):
             clip = None
     if clip is None:
@@ -407,6 +413,43 @@ def _select_variant(mi, prefer_gpu):
     return "scalar_rgb"
 
 
+_warm_lock = None
+_warm_started = False
+
+
+def warm_backend_async():
+    """Once per process, in the background: vet the GPU and load the renderer.
+
+    Runs the isolated OptiX probe (a subprocess, so the GIL is free while it
+    works), then imports Mitsuba and creates the CUDA context. Turning live ray
+    tracing on afterwards skips about a second of start-up. The import still
+    holds the GIL briefly, so callers start this only while the view rests.
+    """
+    global _warm_lock, _warm_started
+    import threading
+    if _warm_lock is None:
+        _warm_lock = threading.Lock()
+    with _warm_lock:
+        if _warm_started:
+            return False
+        _warm_started = True
+
+    def run():
+        try:
+            from .raytrace_backend import gpu_backend_available
+            usable, _ = gpu_backend_available()
+            if not usable:
+                return  # live ray tracing is GPU-only; nothing to load
+            import mitsuba as mi
+            with _RENDER_LOCK:
+                _select_variant(mi, True)
+        except Exception:  # noqa: BLE001 - only a head start
+            log.debug("Ray-trace warm-up failed", exc_info=True)
+
+    threading.Thread(target=run, name="raytrace-warmup", daemon=True).start()
+    return True
+
+
 class ProgressiveRayTracer:
     """Render worker backend; constructor and all methods run off the GUI thread.
 
@@ -518,7 +561,11 @@ class ProgressiveRayTracer:
         # geometry copy. Conservative bounds are also valid after clipping.
         bounds = []
         for mesh in capture.meshes:
-            lo, hi = mesh.points.min(axis=0), mesh.points.max(axis=0)
+            known = getattr(mesh, "bounds", None)
+            if known is not None:
+                lo, hi = np.asarray(known[0::2]), np.asarray(known[1::2])
+            else:
+                lo, hi = mesh.points.min(axis=0), mesh.points.max(axis=0)
             corners = np.array([[x, y, z] for x in (lo[0], hi[0])
                                 for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
             matrix = np.asarray(mesh.transform)
@@ -739,6 +786,10 @@ class ProgressiveRayTracer:
                     if slot.get("clip") != clip:
                         params["near_clip"], params["far_clip"] = clip
                         slot["clip"] = clip
+                        # A new clip range is a new frozen recording: it records
+                        # on its first PREWARM_SAMPLES calls, so prepare it again.
+                        slot["recorded"] = 0
+                        slot["prepared"] = False
                 params.update()
             except Exception:  # noqa: BLE001 - fall back to a new sensor
                 slots.pop(name, None)
@@ -851,9 +902,17 @@ class ProgressiveRayTracer:
                 # Per tracer, so recordings are released with the scene. Each
                 # sensor (motion/refinement size) is its own recording.
                 self._frozen_render = dr.freeze(_render_one_sample, limit=8)
+            key = (int(self.width), int(self.height), repr(getattr(self, "_sensor_kind", None)))
+            slot = getattr(self, "_active_slot", None)
+            clip = slot.get("clip") if isinstance(slot, dict) else None
+            if clip is not None:
+                # The stand-in's near/far clip are C++ scalars baked into the
+                # recording as literals (dr.freeze cannot see them, like the
+                # film size). Replaying an old clip after a large zoom started
+                # or ended every ray outside the board: an empty frame.
+                key += (tuple(float(v) for v in clip),)
             return self._frozen_render(self.scene, self.sensor,
-                                       dr.opaque(self.mi.UInt32, 73 + self.samples),
-                                       (int(self.width), int(self.height), repr(getattr(self, "_sensor_kind", None))))
+                                       dr.opaque(self.mi.UInt32, 73 + self.samples), key)
         except Exception as exc:  # noqa: BLE001 - the plain render is equivalent
             # Never retried for this sensor type (in any later tracer either).
             _FREEZE_UNSUPPORTED.add(kind)

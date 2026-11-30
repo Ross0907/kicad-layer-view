@@ -113,10 +113,10 @@ HASL_COLOR = _rgb(0xda, 0xda, 0xd7)
 # 0.61 of red: redder than measured copper (0.67), so plated SMA bodies traced
 # as copper and their flat legs showed salmon under the viewport's specular.
 GOLD_PART_COLOR = _rgb(0xe2, 0xc0, 0x60)
-# Ray-traced F0 of those parts: measured gold reflectance (1.0, .766, .336),
-# a little deeper so interreflections in the threads stay gold instead of
-# saturating to orange or washing out to beige.
-GOLD_PART_F0 = (.92, .70, .30)
+# Ray-traced F0 of those parts: the model's pale gold itself (the color it has
+# in KiCad's viewer). Measured gold F0 (1.0, .766, .336) compounds over the
+# interreflections in an SMA's threads and barrel into a reddish orange.
+GOLD_PART_F0 = (.886, .753, .376)
 # Copper model parts (inductor windings, bare copper wire): enamelled magnet
 # wire reads as a reddish copper, not as the yellow of plated gold.
 COPPER_PART_COLOR = _rgb(0xd2, 0x7e, 0x55)

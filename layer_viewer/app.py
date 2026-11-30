@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import replace
 from pathlib import Path
 import time
@@ -19,6 +20,8 @@ from .viewer import BoardViewport
 
 log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[1]
+# The view must rest this long after a load before the ray tracer warms up.
+RT_WARMUP_REST_MS = 2500
 
 STYLE = """
 QMainWindow, QWidget { background: #111c28; color: #dce6ef; font-size: 12px; font-family: 'Segoe UI'; }
@@ -674,7 +677,32 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Board surface ready in {elapsed:.1f}s · preparing inner layers…")
         self._ensure_components()
         self._ensure_solder()
+        self._schedule_raytrace_warmup()
         self.scene_ready.emit()
+
+    def _schedule_raytrace_warmup(self):
+        """Load the optional ray tracer in the background once the view rests."""
+        if (getattr(self, "automation", False) or os.environ.get("LAYER_VIEW_NO_RT_WARMUP")
+                or getattr(self, "_rt_warm_timer", None) is not None):
+            return
+        from .raytrace import available
+        if not available():
+            return
+        timer = self._rt_warm_timer = QTimer(self)
+        timer.setSingleShot(True)
+        timer.setInterval(RT_WARMUP_REST_MS)
+
+        def warm():
+            from .progressive_raytrace import warm_backend_async
+            try:
+                self.viewport.camera_changed.disconnect(timer.start)
+            except (RuntimeError, TypeError):
+                pass
+            warm_backend_async()
+        timer.timeout.connect(warm)
+        # Every camera move restarts the wait: the import never hitches an orbit.
+        self.viewport.camera_changed.connect(timer.start)
+        timer.start()
 
     def layer_controls(self):
         return {key: (visible.isChecked(), color.combo.currentIndex(), color.custom_rgb, opacity.value())

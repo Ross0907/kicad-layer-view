@@ -46,10 +46,39 @@ KICAD_AMBIENT = 3 * .084
 # Closed stackup solids, drawn single-sided like KiCad's layers.
 SLAB_KINDS = ("copper", "dielectric", "mask", "silk", "paste", "via_patch")
 ANTIALIASING_MODES = ("fxaa_hq", "fxaa", "ssaa", "none")
-# Largest scene that may be supersampled; beyond this, FXAA is used instead.
-SSAA_MAX_TRIANGLES = 3_000_000
+# Largest window (physical pixels) that is supersampled; beyond this, FXAA is
+# used instead. vtkSSAAPass draws the scene once into a framebuffer with about
+# five times the window's pixels, so its memory follows the window size, not
+# the triangle count: a 4K window needs ~0.4 GB. One geometry pass means a
+# multi-million-triangle board (vertex bound) supersamples at nearly the cost
+# of FXAA, with truly smooth edges while the view moves.
+SSAA_MAX_PIXELS = 3840 * 2400
 # Render interval (ms) while the live ray-traced image covers the board.
 COVERED_RENDER_MS = 100
+# Depth peeling inside the supersampled pass (exact translucency at any zoom).
+SSAA_PEELING = os.environ.get("LAYER_VIEW_SSAA_PEELING", "1").strip().lower() not in ("0", "off", "false", "no")
+
+
+def _supersampled_peeling_pass():
+    """vtkSSAAPass over the standard render steps with dual depth peeling.
+
+    The steps pass draws lights, opaque, translucent, volumes and overlays; its
+    translucent step is replaced by dual depth peeling that runs every peel
+    (the same exact compositing the plain renderer used).
+    """
+    from vtkmodules.vtkRenderingOpenGL2 import (
+        vtkDualDepthPeelingPass, vtkRenderStepsPass, vtkSSAAPass)
+    steps = vtkRenderStepsPass()
+    peeling = vtkDualDepthPeelingPass()
+    peeling.SetTranslucentPass(steps.GetTranslucentPass())
+    peeling.SetMaximumNumberOfPeels(0)
+    peeling.SetOcclusionRatio(0.0)
+    steps.SetTranslucentPass(peeling)
+    ssaa = vtkSSAAPass()
+    ssaa.SetDelegatePass(steps)
+    return ssaa
+
+
 BACKGROUNDS = {
     # KiCad 3D viewer default gradient (board_adapter.cpp g_DefaultBackground*).
     "kicad": ((.40, .40, .50), (.80, .80, .90)),
@@ -475,7 +504,8 @@ class BoardViewport(QWidget):
         _opacity_state(self)
         self.gap_mm = 0.0
         self.auto_frame = True
-        self.antialiasing = "fxaa_hq"
+        # Supersampling by default: no jagged or crawling edges while moving.
+        self.antialiasing = "ssaa"
         self._applied_antialiasing = "fxaa_hq"
         self.led_enabled = False
         self.led_intensity = 20.
@@ -609,8 +639,7 @@ class BoardViewport(QWidget):
             self.parts[part.key] = part
             plane = vtkPlane()
             self.planes[part.key] = plane
-        # Re-check before the first frame of a new scene: a larger board may
-        # no longer be safe to supersample.
+        # Apply the antialiasing mode before the first frame of a new scene.
         if hasattr(self, "_applied_antialiasing"):
             self._apply_antialiasing()
         self.set_gap(self.gap_mm, reframe=not preserve_view)
@@ -865,15 +894,26 @@ class BoardViewport(QWidget):
         return sum(part.mesh.n_cells for part in self.parts.values())
 
     def effective_antialiasing(self):
-        """The requested mode, except supersampling on boards too large for it.
+        """The requested mode, except supersampling on windows too large for it.
 
-        Supersampling multiplies every transparency pass's framebuffers. On a
-        multi-million-triangle board that can exhaust GPU memory and take the
-        graphics driver down, so large boards use high-quality FXAA instead.
+        The supersampled framebuffer grows with the window's physical pixels;
+        above SSAA_MAX_PIXELS high-quality FXAA is used instead.
         """
-        if self.antialiasing == "ssaa" and self.triangle_count() > SSAA_MAX_TRIANGLES:
-            return "fxaa_hq"
+        if self.antialiasing == "ssaa":
+            try:
+                width, height = self.plotter.render_window.GetSize()
+            except Exception:  # noqa: BLE001 - no window yet
+                width = height = 0
+            if width * height > SSAA_MAX_PIXELS:
+                return "fxaa_hq"
         return self.antialiasing if self.antialiasing in ANTIALIASING_MODES else "fxaa_hq"
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # A larger window may no longer be safe to supersample (or a smaller
+        # one may be again). Only a mode change touches the render passes.
+        if hasattr(self, "_applied_antialiasing"):
+            self._apply_antialiasing()
 
     def set_antialiasing(self, mode):
         self.antialiasing = mode
@@ -885,7 +925,18 @@ class BoardViewport(QWidget):
         if mode == self._applied_antialiasing:
             return
         self._applied_antialiasing = mode
+        renderer = self.plotter.renderer
+        if getattr(self, "_ssaa_pass", None) is not None:
+            renderer.SetPass(None)
+            self._ssaa_pass = None
         self.plotter.disable_anti_aliasing()
+        if mode == "ssaa" and SSAA_PEELING:
+            # pyvista's SSAA chain blends translucent layers in actor order
+            # without depth peeling. Peel inside the supersampled pass instead,
+            # so exploded resist and laminate stacks composite exactly.
+            self._ssaa_pass = _supersampled_peeling_pass()
+            renderer.SetPass(self._ssaa_pass)
+            return
         if mode != "none":
             self.plotter.enable_anti_aliasing("fxaa" if mode == "fxaa_hq" else mode)
             if mode in ("fxaa", "fxaa_hq"):

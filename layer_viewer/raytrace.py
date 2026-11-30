@@ -48,6 +48,9 @@ class CapturedMesh:
     # Only populated when the same copper slab has both front and back coatings.
     back_covered_faces: np.ndarray | None = None
     emission: tuple[float, float, float] = (0., 0., 0.)
+    # Untransformed (xmin, xmax, ymin, ymax, zmin, zmax), when known: VTK caches
+    # every mesh's bounds, so the scene build need not scan all the points.
+    bounds: tuple[float, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -161,8 +164,19 @@ def capture_from_viewport(viewport) -> RenderCapture:
                         transform, tuple(actor.GetProperty().GetDiffuseColor()),
                         float(actor.GetProperty().GetOpacity()), clipping,
                         getattr(part, "metallic", None), getattr(part, "roughness", None),
-                        covered_faces, coating_mask, back_covered_faces, emission))
+                        covered_faces, coating_mask, back_covered_faces, emission,
+                        _mesh_bounds(mesh)))
     return RenderCapture(tuple(captured), capture_camera_from_viewport(viewport))
+
+
+def _mesh_bounds(mesh):
+    try:
+        bounds = tuple(float(v) for v in mesh.bounds)
+    except Exception:  # noqa: BLE001 - the build scans the points instead
+        return None
+    if len(bounds) != 6 or not all(np.isfinite(bounds)) or bounds[0] > bounds[1]:
+        return None
+    return bounds
 
 
 def capture_camera_from_viewport(viewport) -> CapturedCamera:

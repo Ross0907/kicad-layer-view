@@ -1083,3 +1083,26 @@ def test_readiness_queued_before_a_resize_or_projection_change_is_dropped():
         controller.shutdown()
         viewport.deleteLater()
         app.processEvents()
+
+
+def test_turning_off_keeps_the_tracer_until_it_stays_off():
+    """Re-enabling reuses the scene and kernels; the GPU is freed only later."""
+    QApplication.instance() or QApplication([])
+    controller, _viewport = _controller()
+    calls = []
+    controller.worker = SimpleNamespace(isInterruptionRequested=lambda: False,
+                                        pause=lambda: calls.append("pause"),
+                                        isRunning=lambda: True, stop=lambda: calls.append("stop"),
+                                        submit=lambda *args, **kw: None)
+    controller.set_enabled(False)
+    assert calls == ["pause"] and controller._release_timer.isActive()
+    controller._ready_motion_sizes = {(80, 40)}
+    controller.set_enabled(True)
+    # Same window and projection: the prepared motion sizes stay usable.
+    assert not controller._release_timer.isActive() and controller._ready_motion_sizes == {(80, 40)}
+    controller.set_enabled(False)
+    assert "stop" not in calls  # paused (re-enable's invalidate pauses too), never destroyed
+    controller._release_timer.timeout.emit()
+    assert calls[-1] == "stop" and calls.count("stop") == 1
+    controller._failed("boom")  # a failed tracer is stopped, never kept
+    assert calls[-1] == "stop"
