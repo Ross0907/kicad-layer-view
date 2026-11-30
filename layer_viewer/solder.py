@@ -79,7 +79,7 @@ MENISCUS_AREA = .3
 # band's whole length, ending at its inner edge; along a gull-wing foot about
 # 0.7 lead thicknesses.
 SIDE_FRACTION, LEAD_SIDE_FRACTION = .85, .7
-SIDE_REACH = 5.              # at most this many times its reach past the flank
+SIDE_REACH = 1.2             # at most this many times its reach past the flank (a meniscus)
 # Heel fillet behind a gull-wing / J-lead foot: about one lead thickness
 # (G + T; real joints reach 1-1.5 T), climbing the lead's shank and running
 # back along the land at most HEEL_REACH_MM (IPC-7351 heel goal 0.25-0.45).
@@ -90,10 +90,11 @@ HEEL_REACH_MM = .45
 HEEL_SAG = .3                  # the heel crescent is this much lower beside the lead
 # Bottom-terminated parts: plain sawn flanks hardly wet, so the exposed land
 # is a flat tinned strip (NOLEAD_TIN_MM) with a low concave wedge at the
-# flank, reaching NOLEAD_REACH_MM over the land; no side fillets.
+# flank across the land's width, reaching NOLEAD_REACH_MM over it; no side fillets climb.
 NOLEAD_FRACTION, NOLEAD_MIN_MM, NOLEAD_MAX_MM = .2, .03, .06
-NOLEAD_SIDE = 0.
-NOLEAD_TIN_MM, NOLEAD_REACH_MM = .03, .25
+NOLEAD_SIDE = 1.                # the wedge runs the flank's width (about the land's)
+NOLEAD_TIN_MM, NOLEAD_REACH_MM = .02, .25
+NOLEAD_EDGE_MM = .05            # the wedge eases off over this much at the land's sides
 NOLEAD_HEIGHT_MM = .35        # a terminal this tall at the end face is a package flank
 NOLEAD_MAX_PITCH_MM = 1.3
 # Fillet shape: the solder keeps its wetting-line height this far into the
@@ -109,7 +110,7 @@ NOLEAD_MAX_PITCH_MM = 1.3
 OVERLAP_MM = .015
 SIDE_EDGE_MM = .025
 CONTACT_DEG = 20.
-FACE_SOFT, CORNER_SOFT = .005, 1.
+FACE_SOFT, CORNER_SOFT = .005, .05
 CORNER_RUN = .5
 # Tinned land around the fillets: a flat layer feathering out at the edge
 # over TIN_LIP_MM, pulled back from sharp land corners by PULLBACK_MM.
@@ -150,7 +151,7 @@ THT_PROFILE_STEPS = 11
 THT_CONE_MIX = .12
 BALL_SEGMENTS = 14
 _CACHE_SIZE = 4
-_VERSION = 7
+_VERSION = 9
 
 # Package family tokens must stand alone (an optional one- or two-letter
 # variant prefix such as W/V/HV/T, then a separator, digit or the end), so
@@ -172,20 +173,20 @@ def _quarter(count):
 # then out to the edge (dense again at its feathered lip); then the band
 # under the terminal (fraction of the way to where the joint stops).
 _TOE_NEAR = 1. - np.cos(np.linspace(0., math.pi / 2, 11))
-_TOE_FAR = np.sin(np.linspace(0., math.pi / 2, 9))[1:]
-_BAND_T = (1. - np.cos(np.linspace(0., math.pi, 8)[1:])) / 2.
+_TOE_FAR = np.sin(np.linspace(0., math.pi / 2, 6))[1:]
+_BAND_T = (1. - np.cos(np.linspace(0., math.pi, 6)[1:])) / 2.
 # Past the band only the land's tinning runs on to its inner edge (thin,
 # under the part).
 _INNER_X = np.array([.4, .85, 1.])
 # A lead: along the foot (toe wall to heel), up the shank (heel to the heel
 # wall), then the heel meniscus from its wall (0) to the land's inner edge (1).
-_FOOT_T = np.linspace(0., 1., 9)[1:]
-_SHANK_T = np.linspace(0., 1., 6)[1:-1]
-_HEEL_X = (1. - np.cos(np.linspace(0., math.pi, 15))) / 2.
+_FOOT_T = np.linspace(0., 1., 6)[1:]
+_SHANK_T = np.linspace(0., 1., 5)[1:-1]
+_HEEL_X = (1. - np.cos(np.linspace(0., math.pi, 10))) / 2.
 # Across: side fillets (fraction of the side reach, edge to core) and the
 # core (dense toward its edges, where the end fillet turns the corners).
-_SIDE_E = (1. + np.cos(np.linspace(0., math.pi, 9))) / 2.
-_CORE_T = np.sin(np.linspace(-math.pi / 2, math.pi / 2, 23))[1:-1]
+_SIDE_E = (1. + np.cos(np.linspace(0., math.pi, 10))) / 2.
+_CORE_T = np.sin(np.linspace(-math.pi / 2, math.pi / 2, 15))[1:-1]
 # Dome / flat grids (u from the outer edge to the inner edge, v across).
 _DOME_U = (1. - np.cos(np.linspace(0., math.pi, 9))) / 2.
 _GRID_V = np.sin(np.linspace(-math.pi / 2, math.pi / 2, 9))
@@ -973,7 +974,7 @@ def _footprint_specs(footprint, frames, geometry, front, copper):
         if not lead:
             side = fillet * (NOLEAD_SIDE if nolead else SIDE_FRACTION)
             # A side fillet that reaches only a little past the flank stays low.
-            side = min(side, max(SIDE_REACH * (half_w - terminal), .25 * fillet))
+            side = min(side, SIDE_REACH * max(half_w - terminal, SIDE_EDGE_MM))
             entries.append({**base, "kind": "fillet", "height": fillet, "toe": toe_c,
                             "under": max(toe_c - reach, -half_len), "terminal": terminal, "nolead": bool(nolead),
                             "side": side})
@@ -985,6 +986,7 @@ def _footprint_specs(footprint, frames, geometry, front, copper):
         # toe along the foot (side fillets) to the heel.
         heel_h = float(np.clip(HEEL_FRACTION * term_h * jitter, FILLET_MIN_MM, HEEL_MAX_MM))
         side = float(np.clip(LEAD_SIDE_FRACTION * term_h * jitter, fillet, heel_h))
+        side = min(side, SIDE_REACH * max(half_w - terminal, SIDE_EDGE_MM))
         rise = shank[centre_line]
         wall, below = heel_c, UNDER_TERMINAL_MM
         for k in range(HEEL_STEPS):
@@ -1232,6 +1234,10 @@ def _fillet_grid(pads, lead=False):
     nolead = pads["nolead"] > .5 if "nolead" in pads else np.zeros(count, dtype=bool)
     side_wall = np.maximum(terminal, .3 * half_w)
     core = np.clip(np.minimum(side_wall, half_w - SIDE_EDGE_MM), .2 * half_w, .95 * half_w)
+    # A bottom-terminated flank spans about the land's width: one straight
+    # wedge across it (the land's edges feather it out).
+    core = np.where(nolead, np.maximum(half_w - NOLEAD_EDGE_MM, .2 * half_w), core)
+    side_h = np.where(nolead, height, side_h)
     reach_a = np.maximum(half_len - toe, 1e-6)
     reach_b = np.maximum(half_w - core, 1e-6)
     toe_f = np.concatenate([.55 * _TOE_NEAR, .55 + .45 * _TOE_FAR])
@@ -1260,8 +1266,12 @@ def _fillet_grid(pads, lead=False):
     B = np.abs(signed)
     soft = FACE_SOFT
     # The land's outer end and side edge through this point (rounded corners).
-    end_edge = _extent(B, per(half_len), per(half_w), per(pads["radius"]))
-    side_edge = _extent(A, per(half_w), per(half_len), per(pads["radius"]))
+    # Reaches run to the land's straight edges, so the menisci turn the
+    # terminal's corners on round contours; the rounded land corners only
+    # trim the result (below). Measured to the arcs, both ramps would end
+    # on the same arc and fold the surface along the corner's diagonal.
+    end_edge = per(half_len) + 0. * B
+    side_edge = per(half_w) + 0. * A
     reach = np.maximum(end_edge - per(toe), 1e-6)
     reach = np.where(per(nolead), np.minimum(reach, NOLEAD_REACH_MM), reach)
     side_reach = np.maximum(side_edge - per(core), 1e-6)
@@ -1281,13 +1291,15 @@ def _fillet_grid(pads, lead=False):
         out = np.maximum(out, away(heel_wall_ - A, CORNER_RUN * heel_reach))
     soft_a = soft + (CORNER_SOFT - soft) * away(y, side_reach)
     soft_b = soft + (CORNER_SOFT - soft) * out
-    pull = radius_c * out
+    pull = np.where(per(nolead), 0., radius_c * out)
     # Normalised distance out from the faces: along the pad (in front of the
     # end face, or behind the heel) and across it, joined as a 2-norm so the
     # menisci turn the corners on round contours (no dent, no crease).
-    along = _soft_ramp(x / reach * (1. + soft_a), soft_a)
+    along_toe = _soft_ramp(x / reach * (1. + soft_a), soft_a)
+    along = along_toe
     if lead:
-        along = along + _soft_ramp((heel_wall_ - A) / heel_reach * (1. + soft_a), soft_a)
+        along_heel = _soft_ramp((heel_wall_ - A) / heel_reach * (1. + soft_a), soft_a)
+        along = along_toe + along_heel
     beside = _soft_ramp((y + pull) / (side_reach + pull) * (1. + soft_b), soft_b)
     s = 1. - np.sqrt(along * along + beside * beside)
     slope = math.tan(math.radians(CONTACT_DEG)) / (1. + soft)
@@ -1308,16 +1320,19 @@ def _fillet_grid(pads, lead=False):
         rise = np.clip((per(foot) - A) / np.maximum(per(foot - heel_wall), 1e-9), 0., 1.)
         heel = per(pads["heel_height"]) * (1. - HEEL_SAG * _smootherstep(across))
         level = per(height) * face + per(np.maximum(side_h - height, 0.)) * rounding * _smootherstep(t / .5)
-        top = level + (heel - level) * rise * rise
+        top = level + (heel - level) * _smootherstep(rise)
         heel_c = np.clip(heel_wall + half_len, 1e-6, HEEL_REACH_MM)
         c_heel = per(np.clip(slope * heel_c / np.maximum(pads["heel_height"], 1e-6), .1, .85))
-        mix = _smootherstep((per(toe) - A) / np.maximum(per(toe - heel_wall), 1e-9))
-        c = c_toe + (c_heel - c_toe) * mix
+        # The toe's meniscus shape in front of the toe, the heel's behind the
+        # heel and beside the foot, so the side fillets do not ripple.
+        c = c_heel + (c_toe - c_heel) * along_toe / (along_toe + along_heel + .15)
     else:
         # Along the cap band the side fillets keep their height for most of
         # its length, then taper off toward its inner end.
         t = np.clip((per(toe) - A) / np.maximum(per(toe - under), 1e-9), 0., 1.)
-        top = per(height) * face * (1. - _smootherstep((t - .6) / .4))
+        # (A bottom terminal keeps its layer under the terminal: the 50-75 um
+        # standoff, so no cliff shows behind its thin flank.)
+        top = per(height) * face * np.where(per(nolead), 1., 1. - _smootherstep((t - .6) / .4))
         c = c_toe
     skew = 1. + SKEW * per(_hash(pads["center"], 7.)) * signed / per(half_w)
     fillet = top * skew * meniscus(np.clip(s, 0., 1.), c)
@@ -1325,10 +1340,19 @@ def _fillet_grid(pads, lead=False):
     corner = per(np.maximum(pads["radius"], np.minimum(PULLBACK_MM, .4 * np.minimum(half_len, half_w))))
     qa, qb = np.abs(A) - (per(half_len) - corner), B - (per(half_w) - corner)
     edge = corner - np.hypot(np.maximum(qa, 0.), np.maximum(qb, 0.)) - np.minimum(np.maximum(qa, qb), 0.)
-    lip = per(np.minimum(TIN_LIP_MM, .45 * np.minimum(half_len, half_w)))
+    lip = per(np.minimum(TIN_LIP_MM, .9 * np.minimum(half_len, half_w)))
     tin = per(np.where(nolead, NOLEAD_TIN_MM, TIN_MM)) * _smootherstep(edge / lip)
+    # Trim the fillet where the land's rounded corners cut into the reach
+    # (1 along the straight edges, where the meniscus already ends).
+    rad = per(np.maximum(pads["radius"], 1e-6))
+    ra, rb = np.abs(A) - (per(half_len) - rad), B - (per(half_w) - rad)
+    round_edge = rad - np.hypot(np.maximum(ra, 0.), np.maximum(rb, 0.)) - np.minimum(np.maximum(ra, rb), 0.)
+    straight = np.minimum(per(half_len) - np.abs(A), per(half_w) - B)
+    trim = _smootherstep(round_edge / lip) / np.maximum(_smootherstep(straight / lip), 1e-9)
+    fillet = fillet * np.clip(trim, 0., 1.)
     heights = EDGE_MM + _soft_max(fillet, tin)
     return a, b, heights
+
 
 
 def build_side_mesh(snapshot, front, smd=None, tht=None):

@@ -171,8 +171,8 @@ def test_chip_fillet_covers_only_the_exposed_toe_and_rises_up_the_end_face():
     assert 12. < math.degrees(math.atan(slopes[0])) < 30.
     # The end fillet wraps round the cap's corners into side fillets that
     # climb the cap's flanks along its band (land 1.3 wide, part 1.25): low,
-    # as they reach only 0.025 mm past the flank.
-    expected = min(solder.SIDE_FRACTION * left["height"], max(solder.SIDE_REACH * .025, .25 * left["height"]))
+    # as they reach only 0.025 mm past the flank (a meniscus about as tall as its reach).
+    expected = min(solder.SIDE_FRACTION * left["height"], solder.SIDE_REACH * .025)
     assert left["side"] == pytest.approx(expected, abs=.005)
     flank = (x > 10.05) & (x < 10.2) & (np.abs(np.abs(y - 10.) - .6) < .03)
     assert flank.any() and z[flank].max() > .8 * left["side"]
@@ -321,7 +321,8 @@ def test_qfn_gets_low_toe_fillets_and_a_thin_exposed_pad_layer():
     for spec in fillets:
         assert spec["toe"] == pytest.approx(.1, abs=.01)  # the package edge
         assert solder.NOLEAD_MIN_MM <= spec["height"] <= solder.NOLEAD_MAX_MM
-        assert spec["side"] == 0.                         # sawn flanks: no side fillets
+        # The flank wedge runs the land's width; nothing climbs the sawn sides.
+        assert spec["side"] <= spec["height"] + 1e-9
     # A flat tinned strip with a low wedge at the flank, no dome.
     points, triangles, _ = solder.build_side_mesh(board, True, fillets[:1], [])
     x, y, z = points[:, 0], -points[:, 1], points[:, 2] - board.stackup.copper[0].z_top_mm
