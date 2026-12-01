@@ -154,7 +154,9 @@ _P2B_MASK = {"GREEN": ((0x43, 0xa1, 0x42), (0x22, 0x52, 0x1f)),
              "WHITE": ((0xd3, 0xcf, 0xc9), (0xe1, 0xdd, 0xdc)),
              # Matte black LPI resist: a deep, very slightly warm black. A
              # lighter near-black matched photo pixels but read as grey on screen.
-             "BLACK": ((0x1e, 0x1e, 0x1c), (0x0e, 0x0e, 0x0d))}
+             # Over copper: the thinner resist on a trace reads as a charcoal
+             # line on photographed black boards, not as the same black.
+             "BLACK": ((0x44, 0x44, 0x40), (0x0e, 0x0e, 0x0d))}
 _MASK_FAMILY = {NOT_SPECIFIED: "GREEN", "Green": "GREEN", "Light Green": "GREEN",
                 "Saturated Green": "GREEN", "Red": "RED", "Light Red": "RED", "Red/Orange": "RED",
                 "Blue": "BLUE", "Light Blue 1": "BLUE", "Light Blue 2": "BLUE", "Green/Blue": "BLUE",
@@ -226,6 +228,18 @@ def resist_specular(rgb):
     reduced weight so its sheen stays a faint satin, as on real boards.
     """
     return _RESIST_SPECULAR.get(tuple(round(float(v), 6) for v in rgb[:3]))
+
+
+# Ray-traced specular weight of resist over copper, per realistic color. Matte
+# black resist is satin overall, but over a trace it flows thin and smooth: the
+# pattern shows as glossier lines as the light moves. Other colors keep their
+# coating, whose tone difference already shows the pattern.
+_RESIST_COPPER_SPECULAR = {tuple(round(v / 255, 6) for v in _P2B_MASK["BLACK"][1]): .3}
+
+
+def resist_copper_specular(rgb):
+    """Ray-traced specular weight of a realistic resist over copper, or None (as elsewhere)."""
+    return _RESIST_COPPER_SPECULAR.get(tuple(round(float(v), 6) for v in rgb[:3]))
 
 
 def resist_cap_color(rgb, strong=False):

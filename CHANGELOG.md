@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.11
+
+- **Traces show through black solder mask.** With black resist the ray tracer
+  hid the whole copper pattern: the resist over copper was the same black,
+  with the same faint sheen. Over copper and POFV vias, black resist is now a
+  charcoal tone with a glossier satin, so traces, pours and via fan-outs read
+  the way they do on photographed black boards. The OpenGL view shows the
+  pattern too. Other mask colors are unchanged.
+
 ## 0.8.10
 
 - **JLC solder-mask colors.** A new **Solder mask** option in the render

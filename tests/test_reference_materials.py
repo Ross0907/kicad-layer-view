@@ -75,9 +75,11 @@ def test_ray_traced_matte_black_resist_keeps_only_a_faint_sheen():
     black = material_appearance("mask", "Black")
     matte = _material(_mesh("mask", black[:3], opacity=1., roughness=.6), coated=True, capped=True)["bsdf"]
     lobes = [matte["bsdf_0"]["bsdf_0"], matte["bsdf_0"]["bsdf_1"], matte["bsdf_1"]]
-    # Every lobe (bare, over copper, over a capped via) has the faint sheen.
-    assert all("eta" not in lobe and lobe["specular"] == pytest.approx(.04) for lobe in lobes)
-    assert lobes[0]["roughness"] == pytest.approx(.6)
+    # Bare resist keeps the faint satin sheen; over copper and capped vias the
+    # thinner, smoother resist is glossier, so the trace pattern shows.
+    assert all("eta" not in lobe for lobe in lobes)
+    assert lobes[0]["specular"] == pytest.approx(.04) and lobes[0]["roughness"] == pytest.approx(.6)
+    assert all(lobe["specular"] == pytest.approx(.3) and lobe["roughness"] < .6 for lobe in lobes[1:])
     # Other resists, and KiCad-style black (no roughness), keep IOR 1.48.
     green = _material(_mesh("mask", material_appearance("mask", "Green")[:3], roughness=.45))["bsdf"]
     assert green["eta"] == pytest.approx(1.48) and "specular" not in green

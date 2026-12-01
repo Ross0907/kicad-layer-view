@@ -195,3 +195,14 @@ def test_jlc_mask_color_override_recolors_resist_legend_and_pofv_tone():
             finishes.set_mask_color("Chartreuse")
     finally:
         finishes.set_mask_color(None)
+
+
+def test_black_resist_shows_the_copper_pattern():
+    """Matte black hid every trace in the ray tracer: both tones were ~0.005 linear."""
+    from layer_viewer import finishes
+    black = finishes.material_appearance("mask", "Black", "realistic")[:3]
+    light = finishes.resist_light_color(black)
+    assert max(light) - max(black) > .08  # a charcoal line over copper, not the same black
+    assert finishes.resist_copper_specular(black) > finishes.resist_specular(black) * 4  # glossier
+    green = finishes.material_appearance("mask", "Green", "realistic")[:3]
+    assert finishes.resist_copper_specular(green) is None  # others keep their coating

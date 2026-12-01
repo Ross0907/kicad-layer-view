@@ -257,22 +257,25 @@ def _material(mesh, *, coated=False, capped=False):
         opaque = {"type": "principled", "base_color": rgb, "metallic": 0.,
                   "roughness": roughness, **coating}
         light = resist_light_color(mesh.color)
+        from .finishes import resist_copper_specular
+        copper_specular = resist_copper_specular(mesh.color) if specular is not None else None
+        over = coating if copper_specular is None else {"specular": copper_specular}
         if coated and light is not None:
             # pcb2blender: lighter and a little glossier over copper (resist
             # flows thinner over the raised trace).
             opaque = {"type": "blendbsdf",
                       "weight": {"type": "mesh_attribute", "name": "face_resist_coverage"},
                       "bsdf_0": opaque,
-                      "bsdf_1": {"type": "principled", "metallic": 0., **coating,
+                      "bsdf_1": {"type": "principled", "metallic": 0., **over,
                                  "base_color": {"type": "rgb", "value": _linear(light).tolist()},
-                                 "roughness": roughness * .8}}
+                                 "roughness": roughness * (.55 if copper_specular is not None else .8)}}
             from .finishes import resist_cap_color
             if capped:
                 # Tented POFV caps: thinner resist again, a faint light dot.
                 opaque = {"type": "blendbsdf",
                           "weight": {"type": "mesh_attribute", "name": "face_resist_cap"},
                           "bsdf_0": opaque,
-                          "bsdf_1": {"type": "principled", "metallic": 0., **coating,
+                          "bsdf_1": {"type": "principled", "metallic": 0., **over,
                                      "base_color": {"type": "rgb",
                                                     "value": _linear(resist_cap_color(mesh.color)).tolist()},
                                      "roughness": roughness * .7}}
