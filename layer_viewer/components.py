@@ -40,6 +40,9 @@ log = logging.getLogger(__name__)
 _MEMORY = OrderedDict()
 _LOCK = threading.RLock()
 _CACHE_VERSION = "component-step-vrml-4-neutral-metals"
+# Assembled parts carry display colors: bump when their classification changes
+# (raw per-model caches stay valid).
+_ASSEMBLY_VERSION = "hue-gold-1"
 
 
 def component_surface(color, opacity=1.0, *, name="", specular=None, specular_power=None):
@@ -81,16 +84,35 @@ def component_surface(color, opacity=1.0, *, name="", specular=None, specular_po
     return (1.0 if metal else 0.0), roughness
 
 
-def _is_gold(color):
-    """Gold or brass: green at least ~3/4 of red (KiCad PIN-02 gold is .86)."""
+# Hue (degrees) dividing copper from gold/brass. Copper swatches sit at about
+# 18-29 degrees (windings, #B87333), gold and brass at 38-50 (KiCad PIN-02 is
+# 40, the Würth WR-SMA body 39.5). A green/red ratio alone misread saturated
+# amber golds such as the Würth SMA (g/r 0.73) as copper.
+COPPER_GOLD_HUE = 31.
+
+
+def _warm_hue(color):
+    """Hue in degrees of a warm (red >= green >= blue) color, else None."""
     r, g, b = map(float, color[:3])
-    return r >= .64 and .76 <= g / max(r, 1e-6) <= .94 and b < g * .8 and r - b >= .22
+    if not r >= g >= b or r - b <= 1e-6:
+        return None
+    return 60. * (g - b) / (r - b)
+
+
+def _is_gold(color):
+    """Gold or brass: a bright warm metal at a yellow hue (KiCad PIN-02 gold)."""
+    r, g, b = map(float, color[:3])
+    hue = _warm_hue(color)
+    return (hue is not None and hue >= COPPER_GOLD_HUE and r >= .64 and g / max(r, 1e-6) <= .94
+            and b < g * .8 and r - b >= .22)
 
 
 def _is_copper(color):
-    """Copper: a redder metal, green well under 3/4 of red (wire, windings)."""
+    """Copper: a redder warm metal (wire, windings), below the gold hue."""
     r, g, b = map(float, color[:3])
-    return r >= .45 and .4 <= g / max(r, 1e-6) < .76 and b <= g * .9 and r - b >= .2
+    hue = _warm_hue(color)
+    return (hue is not None and hue < COPPER_GOLD_HUE and r >= .45 and g / max(r, 1e-6) >= .4
+            and b <= g * .9 and r - b >= .2)
 
 
 def metal_display_color(color):
@@ -242,7 +264,7 @@ def component_signature(snapshot):
                                              if stat is not None else None)
                 except OSError:
                     files[model.filename] = None
-    raw = json.dumps((_CACHE_VERSION, snapshot.project_dir, snapshot.stackup.board_thickness_mm,
+    raw = json.dumps((_CACHE_VERSION, _ASSEMBLY_VERSION, snapshot.project_dir, snapshot.stackup.board_thickness_mm,
                       footprints, files),
                      separators=(",", ":"), sort_keys=True)
     return hashlib.sha256(raw.encode()).hexdigest()

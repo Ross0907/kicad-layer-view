@@ -205,3 +205,13 @@ def test_samtec_sma_edge_mount_loads_as_plated_gold(tmp_path):
     assert mesh.color == pytest.approx((.859, .738, .496), abs=1e-3)
     assert mesh.metallic == 1. and components._is_gold(mesh.color) and not components._is_copper(mesh.color)
     assert metal_display_color(mesh.color) == pytest.approx(GOLD_PART_COLOR)
+
+
+def test_saturated_amber_gold_is_gold_not_copper():
+    """The Würth WR-SMA 60312202114514 body (0.871, 0.633, 0.173) rendered as copper."""
+    from layer_viewer.finishes import COPPER_PART_COLOR, GOLD_PART_COLOR
+    for gold in ((.871, .633, .173), (.855, .647, .125), (.859, .738, .496), (1., .843, 0.)):
+        assert components._is_gold(gold) and not components._is_copper(gold), gold
+        assert metal_display_color(gold) == pytest.approx(GOLD_PART_COLOR)
+    for copper in ((.78, .53, .42), (.722, .451, .2), COPPER_PART_COLOR, (.7, .3, .1)):
+        assert components._is_copper(copper) and not components._is_gold(copper), copper

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.8
+
+- **Gold SMA connectors no longer show as copper.** Parts are now sorted into
+  gold or copper by hue instead of the green-to-red ratio. A saturated amber
+  gold, such as the Würth WR-SMA 60312202114514 body (0.87, 0.63, 0.17),
+  used to be classed as copper and drawn reddish in both the viewer and the
+  ray tracer. Copper windings and wire still show as copper. Assembled
+  component parts rebuild once, but the per-model STEP caches are kept.
+
 ## 0.8.7
 
 - **No more vanishing board when zooming with live ray tracing.** A large zoom
