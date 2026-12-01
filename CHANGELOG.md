@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.9
+
+- **Metal USB-C and other connector shells.** KiCad draws the USB-C
+  receptacle shell a dark 0.30 grey, which the viewer took for matte
+  plastic. The grey parts of connectors with metal shells (USB, HDMI,
+  DisplayPort, RJ45, microSD/SD, SIM sockets and shields) now render as
+  brushed stainless steel in both the viewer and the ray tracer. Their black
+  insulators and gold contacts are unchanged. USB chips, such as USB PHYs and
+  port controllers, are not affected.
+
 ## 0.8.8
 
 - **Gold SMA connectors no longer show as copper.** Parts are now sorted into

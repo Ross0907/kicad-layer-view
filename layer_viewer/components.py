@@ -42,7 +42,7 @@ _LOCK = threading.RLock()
 _CACHE_VERSION = "component-step-vrml-4-neutral-metals"
 # Assembled parts carry display colors: bump when their classification changes
 # (raw per-model caches stay valid).
-_ASSEMBLY_VERSION = "hue-gold-1"
+_ASSEMBLY_VERSION = "metal-shells-1"
 
 
 def component_surface(color, opacity=1.0, *, name="", specular=None, specular_power=None):
@@ -82,6 +82,33 @@ def component_surface(color, opacity=1.0, *, name="", specular=None, specular_po
     if specular_power is not None and specular is not None and max(specular) > .01:
         roughness = max(.18, min(.65, math.sqrt(2.0 / (float(specular_power) + 2.0))))
     return (1.0 if metal else 0.0), roughness
+
+
+# Connectors whose grey part is a stamped, plated steel shell (USB, HDMI,
+# DisplayPort, RJ45 jacks, SD/SIM sockets, shields). KiCad draws the USB-C
+# shell a dark 0.30 grey, below the colour-only metal threshold, so it looked
+# like matte plastic. Only multi-part models qualify: their black insulator
+# and gold contacts stay as they are.
+# Names as KiCad's libraries write them (USB_C_Receptacle_*, USB_Micro-B_*,
+# HDMI_A_*, RJ45_*, microSD_*); USB chips (USB3320C, TUSB320) never match.
+_METAL_SHELL_MODEL = re.compile(
+    r"^(usb[_-]|hdmi|displayport|dp[_-]|rj45|8p8c|micro_?sd|sd[_-]|sim[_-])|receptacle|shield|magjack",
+    re.IGNORECASE)
+# A brushed stainless/nickel shell: shinier than plastic, softer than polished
+# pins. Its sRGB swatch decodes to a ~0.57 reflectance (stainless steel);
+# KiCad's dark 0.30 grey taken as reflectance read as dull gunmetal.
+SHELL_ROUGHNESS = .32
+SHELL_COLOR = (.78, .79, .80)
+
+
+def _metal_shell_model(path):
+    return bool(_METAL_SHELL_MODEL.search(Path(str(path)).stem))
+
+
+def _shell_grey(color, opacity=1.):
+    """A neutral, not near-black grey: a shell's plated steel in such models."""
+    high, low = max(color[:3]), min(color[:3])
+    return opacity >= .95 and .25 <= high <= .94 and high - low <= .06
 
 
 # Hue (degrees) dividing copper from gold/brass. Copper swatches sit at about
@@ -833,16 +860,20 @@ def build_component_parts(snapshot, slot_count, progress=None):
                            bool(getattr(footprint, "dnp", False)),
                            bool(getattr(footprint, "exclude_from_pos", False)))
             meshes = loaded[path]
+            shelled = len(meshes) > 1 and _metal_shell_model(path)
             for mesh in meshes:
-                metallic = mesh.metallic
+                metallic, roughness, color = mesh.metallic, mesh.roughness, None
                 if len(meshes) == 1 and metallic >= .5 and not _is_gold(mesh.color):
                     # A one-color model (a whole module or a placeholder export)
                     # carries no material intent; a grey body is not plated metal.
-                    metallic = 0.
-                color = metal_display_color(mesh.color) if metallic >= .5 else mesh.color
+                    metallic, roughness = 0., .48
+                elif shelled and metallic < .5 and _shell_grey(mesh.color, mesh.opacity):
+                    metallic, roughness = 1., SHELL_ROUGHNESS
+                    color = SHELL_COLOR
+                if color is None:
+                    color = metal_display_color(mesh.color) if metallic >= .5 else mesh.color
                 material = (model_class, color, round(mesh.opacity * model.opacity, 6),
-                            metallic, mesh.roughness if metallic == mesh.metallic else .48,
-                            led_lens(footprint, model, mesh))
+                            metallic, roughness, led_lens(footprint, model, mesh))
                 points = mesh.points @ transform[:3, :3].T + transform[:3, 3]
                 triangles = mesh.triangles
                 if np.linalg.det(transform[:3, :3]) < 0:

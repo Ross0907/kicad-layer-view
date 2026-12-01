@@ -215,3 +215,29 @@ def test_saturated_amber_gold_is_gold_not_copper():
         assert metal_display_color(gold) == pytest.approx(GOLD_PART_COLOR)
     for copper in ((.78, .53, .42), (.722, .451, .2), COPPER_PART_COLOR, (.7, .3, .1)):
         assert components._is_copper(copper) and not components._is_gold(copper), copper
+
+
+def test_connector_shells_are_metal_but_usb_chips_and_insulators_are_not():
+    for name in ("USB_C_Receptacle_GCT_USB4085.step", "USB_Micro-B_Molex_47346-0001.wrl",
+                 "HDMI_A_Molex_208658-1001_Horizontal.step", "RJ45_Amphenol_RJHSE538X.step",
+                 "microSD_HC_Hirose_DM3AT-SF-PEJM5.step"):
+        assert components._metal_shell_model(name), name
+    for name in ("USB3320C-EZK.stp", "TUSB320LAIRWBR.stp", "TPD2EUSB30ADRTR.step", "R_0402_1005Metric.step"):
+        assert not components._metal_shell_model(name), name
+    assert components._shell_grey((.298, .298, .298))  # KiCad's USB-C shell
+    assert not components._shell_grey((.148, .145, .145))  # black insulator tongue
+    assert not components._shell_grey((.859, .738, .496))  # gold contacts (already metal)
+
+
+_USB_C_STEP = components.Path(r"C:\Program Files\KiCad\10.0\share\kicad\3dmodels\Connector_USB.3dshapes"
+                              r"\USB_C_Receptacle_GCT_USB4085.step")
+
+
+@pytest.mark.skipif(not _USB_C_STEP.is_file(), reason="KiCad 10 3D model library not installed")
+def test_usb_c_receptacle_shell_builds_as_plated_metal(tmp_path, monkeypatch):
+    pytest.importorskip("OCP")
+    monkeypatch.setenv("LAYER_VIEW_COMPONENT_CACHE_DIR", str(tmp_path))
+    meshes = components.load_model(_USB_C_STEP, cache_dir=tmp_path)
+    shell = max(meshes, key=lambda m: len(m.triangles))
+    assert shell.metallic == 0. and components._shell_grey(shell.color)  # STEP RGB alone: plastic
+    assert components._metal_shell_model(_USB_C_STEP)
