@@ -199,7 +199,9 @@ _LAMINATES = (
     (("ro4", "ro3", "rogers"), (224, 212, 178), .10, .3),
     (("s1000", "s1141", "370hr", "it-180", "it180", "high tg", "high-tg", "hi-tg", "tu-8", "fr408",
       "isola", "185hr", "pcl370"), (196, 172, 100), .25, .25),
-    (("",), (201, 194, 138), .25, .25),  # FR4 and anything unrecognized
+    # FR4 and anything unrecognized: a dark olive glass-epoxy (#555500), as a
+    # lit laminate reads in photos of a routed or exploded board.
+    (("",), (0x55, 0x55, 0x00), .25, .25),
 )
 # Prepreg is resin-rich (thinner glass), so it passes more light than a core.
 PREPREG_LENGTH_FACTOR = 1.3
@@ -251,6 +253,25 @@ def set_style(style):
 
 def _style(style):
     return STYLE if style is None else style
+
+
+# JLCPCB's standard solder-mask colors, in their order, as KiCad stackup names.
+JLC_MASK_COLORS = ("Green", "Purple", "Red", "Yellow", "Blue", "White", "Black")
+# A solder-mask color chosen in the viewer instead of the stackup's, or None.
+MASK_OVERRIDE = None
+
+
+def set_mask_color(name):
+    """Show every resist (and the legend ink it implies) in ``name``; None: the stackup's."""
+    global MASK_OVERRIDE
+    if name is not None and name not in _MASK:
+        raise ValueError(f"Unknown solder-mask color {name!r}")
+    MASK_OVERRIDE = name
+
+
+def _mask_value(stackup_colors, side):
+    """Stackup color name of the ``side`` ("F"/"B") resist, after the viewer override."""
+    return MASK_OVERRIDE if MASK_OVERRIDE is not None else stackup_colors.get(f"{side}.Mask", "")
 
 
 def under_mask_copper(style=None):
@@ -514,9 +535,14 @@ def apply_surface_finish(scene, snapshot, style=None):
                 "color": rgb, "opacity": 1., "metallic": metallic, "roughness": roughness})))
         elif part.kind in STACKUP_KINDS:
             context = None
+            side = "B" if part.name.startswith("B.") else "F"
             if part.kind == "silk":
-                context = stackup_colors.get(("B" if part.name.startswith("B.") else "F") + ".Mask", "")
-            value = stackup_colors.get(part.name, "")
+                context = _mask_value(stackup_colors, side)
+            value = (_mask_value(stackup_colors, side) if part.kind == "mask"
+                     else stackup_colors.get(part.name, ""))
+            if part.kind == "silk" and MASK_OVERRIDE is not None:
+                # JLC prints a white legend, black on white resist.
+                value = "Black" if MASK_OVERRIDE == "White" else "White"
             rgba = material_appearance(part.kind, value, style, context)
             changes = {"color": rgba[:3], "opacity": rgba[3] if part.kind == "mask" else 1.}
             if part.kind == "mask" and hasattr(part, "roughness"):

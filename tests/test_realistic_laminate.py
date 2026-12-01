@@ -33,7 +33,9 @@ def test_laminate_color_and_exploded_translucency_follow_the_material():
     prepreg = dielectric_appearance(_layer("FR4", .35, "prepreg"))[1]
     assert prepreg < core  # resin-rich prepreg passes more light
     high_tg = dielectric_appearance(_layer("S1000-2M Core 0.20", .2))
-    assert high_tg[0] != fr4[0] and high_tg[0][2] < fr4[0][2]  # deeper amber
+    assert fr4[0] == pytest.approx((0x55 / 255, 0x55 / 255, 0.))  # dark olive glass-epoxy
+    r, g, b = high_tg[0]
+    assert high_tg[0] != fr4[0] and r > g > b  # high-Tg epoxy: a distinct amber
     polyimide = dielectric_appearance(_layer("Polyimide", .05))[0]
     assert polyimide[0] > polyimide[1] > polyimide[2]  # amber-orange
     ptfe = dielectric_appearance(_layer("PTFE", .5))[0]
@@ -174,3 +176,22 @@ def test_inner_foil_scene_part_round_trips_through_replace():
     scene = apply_surface_finish(build_scene(snapshot), snapshot, style="realistic")
     foil = next(p for p in scene.parts if p.kind == "copper" and p.color == BARE_FOIL_COLOR)
     assert replace(foil).exploded_opacity is None
+
+
+def test_jlc_mask_color_override_recolors_resist_legend_and_pofv_tone():
+    from layer_viewer import finishes
+    assert finishes.JLC_MASK_COLORS == ("Green", "Purple", "Red", "Yellow", "Blue", "White", "Black")
+    try:
+        for name in finishes.JLC_MASK_COLORS:
+            finishes.set_mask_color(name)
+            assert finishes._mask_value({"F.Mask": "Green"}, "F") == name
+            rgb = finishes.material_appearance("mask", name, "realistic")[:3]
+            # Every JLC color is in the realistic palette: two-tone and POFV caps follow it.
+            assert finishes.resist_light_color(rgb) is not None
+            assert finishes.resist_cap_color(rgb) is not None
+        finishes.set_mask_color(None)
+        assert finishes._mask_value({"F.Mask": "Red"}, "F") == "Red"
+        with pytest.raises(ValueError):
+            finishes.set_mask_color("Chartreuse")
+    finally:
+        finishes.set_mask_color(None)

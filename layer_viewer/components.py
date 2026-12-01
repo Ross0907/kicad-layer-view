@@ -34,15 +34,18 @@ class ModelMesh:
     opacity: float = 1.0
     metallic: float = 0.0
     roughness: float = .48
+    # "pnp_cap": a thin pick-and-place cover plate on top of the part. Vendor
+    # connector models often ship one; the assembled board never has it.
+    role: str = ""
 
 
 log = logging.getLogger(__name__)
 _MEMORY = OrderedDict()
 _LOCK = threading.RLock()
-_CACHE_VERSION = "component-step-vrml-4-neutral-metals"
+_CACHE_VERSION = "component-step-vrml-5-pnp-caps"
 # Assembled parts carry display colors: bump when their classification changes
 # (raw per-model caches stay valid).
-_ASSEMBLY_VERSION = "metal-shells-1"
+_ASSEMBLY_VERSION = "pnp-caps-1"
 
 
 def component_surface(color, opacity=1.0, *, name="", specular=None, specular_power=None):
@@ -99,6 +102,14 @@ _METAL_SHELL_MODEL = re.compile(
 # KiCad's dark 0.30 grey taken as reflectance read as dull gunmetal.
 SHELL_ROUGHNESS = .32
 SHELL_COLOR = (.78, .79, .80)
+
+
+_CONNECTOR_REFERENCE = re.compile(r"^(J|P|CN|CON|XS|XP)\d", re.IGNORECASE)
+
+
+def _is_connector(footprint):
+    """Connectors by reference designator (J1, P3, CN2); never crystals (Y, X)."""
+    return bool(_CONNECTOR_REFERENCE.match(str(getattr(footprint, "reference", "") or "")))
 
 
 def _metal_shell_model(path):
@@ -327,7 +338,9 @@ def _read_cache(path, *, infer_surfaces=False):
                     metallic, roughness = float(archive["metallic"][i]), float(archive["roughness"][i])
                 if not (0 <= metallic <= 1 and 0 <= roughness <= 1):
                     return None
-                result.append(ModelMesh(points, triangles, color, opacity, metallic, roughness))
+                roles = archive["roles"] if "roles" in archive.files else None
+                role = str(roles[i]) if roles is not None and i < len(roles) else ""
+                result.append(ModelMesh(points, triangles, color, opacity, metallic, roughness, role))
             return result
     except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
         return None
@@ -340,7 +353,8 @@ def _write_cache(path, meshes):
         arrays = {"colors": np.array([m.color for m in meshes]),
                   "opacity": np.array([m.opacity for m in meshes]),
                   "metallic": np.array([m.metallic for m in meshes]),
-                  "roughness": np.array([m.roughness for m in meshes])}
+                  "roughness": np.array([m.roughness for m in meshes]),
+                  "roles": np.array([m.role for m in meshes], dtype="U16")}
         for i, mesh in enumerate(meshes):
             arrays[f"p{i}"], arrays[f"t{i}"] = mesh.points, mesh.triangles
         with temp.open("wb") as stream:
@@ -660,7 +674,7 @@ def _read_step(path, *, previous=None):
     from OCP.TCollection import TCollection_ExtendedString
     from OCP.TDF import TDF_Label, TDF_LabelSequence
     from OCP.TDocStd import TDocStd_Document
-    from OCP.TopAbs import TopAbs_FACE, TopAbs_REVERSED
+    from OCP.TopAbs import TopAbs_FACE, TopAbs_REVERSED, TopAbs_SOLID
     from OCP.TopLoc import TopLoc_Location
     from OCP.TopoDS import TopoDS, TopoDS_Iterator
     from OCP.XCAFDoc import XCAFDoc_DocumentTool, XCAFDoc_ColorSurf, XCAFDoc_ColorGen
@@ -691,9 +705,11 @@ def _read_step(path, *, previous=None):
                 matrix[i, j] = transform.Value(i + 1, j + 1)
         return matrix
 
-    def collect_faces(shape, transform, inherited, depth=0):
+    def collect_faces(shape, transform, inherited, depth=0, role=""):
         if depth > 128:
             raise ValueError("STEP subshape nesting exceeds 128")
+        if not role and shape.ShapeType() == TopAbs_SOLID and any(shape.IsSame(cap) for cap in caps):
+            role = PNP_CAP
         # CAD exporters commonly attach the body, lid and terminal colors to
         # solids or shells, rather than each face. Walking directly to faces
         # discarded these appearances and painted entire parts in a root color.
@@ -701,7 +717,7 @@ def _read_step(path, *, previous=None):
         if shape.ShapeType() != TopAbs_FACE:
             children = TopoDS_Iterator(shape)
             while children.More():
-                collect_faces(children.Value(), transform, color, depth + 1)
+                collect_faces(children.Value(), transform, color, depth + 1, role)
                 children.Next()
             return
         face = TopoDS.Face_s(shape)
@@ -718,7 +734,7 @@ def _read_step(path, *, previous=None):
                                 dtype=np.int32, count=3 * faces).reshape(faces, 3) - 1
         if face.Orientation() == TopAbs_REVERSED:
             triangles = triangles[:, [0, 2, 1]]
-        material = tuple(round(value, 6) for value in color)
+        material = tuple(round(value, 6) for value in color) + (role,)
         if location.IsIdentity():
             # Most faces carry no own location: transform them per entry, at once.
             pending.setdefault(material, []).append((points, triangles))
@@ -779,6 +795,7 @@ def _read_step(path, *, previous=None):
     for shape, _, _ in entries:
         builder.Add(compound, shape)
     BRepMesh_IncrementalMesh(compound, .01, False, .2, True)
+    caps = _pnp_cap_solids(entries)
     for shape, transform, color in entries:
         pending = {}
         collect_faces(shape, transform, color)
@@ -790,8 +807,68 @@ def _read_step(path, *, previous=None):
     for material, chunks in groups.items():
         points, triangles = _merge_arrays(chunks)
         metallic, roughness = component_surface(material[:3], material[3])
-        result.append(ModelMesh(points, triangles, material[:3], material[3], metallic, roughness))
+        result.append(ModelMesh(points, triangles, material[:3], material[3], metallic, roughness,
+                                material[4]))
     return result
+
+
+PNP_CAP = "pnp_cap"
+# A pick-and-place cap: a plate at most this thick (mm), at least this wide in
+# both other directions, lying on the outside of the rest of the model.
+PNP_CAP_MAX_THICKNESS = .25
+PNP_CAP_MIN_WIDTH = 1.
+PNP_CAP_CONTACT = .05
+PNP_CAP_MIN_OVERLAP = .7
+
+
+def _is_pnp_cap(cap, rest):
+    """``cap`` and ``rest`` are (lo, hi) world boxes; True for a cover plate on ``rest``."""
+    lo, hi = cap
+    size = hi - lo
+    axis = int(np.argmin(size))
+    others = [i for i in range(3) if i != axis]
+    if size[axis] > PNP_CAP_MAX_THICKNESS or min(size[others]) < PNP_CAP_MIN_WIDTH:
+        return False
+    rest_lo, rest_hi = rest
+    # Mostly over the body's outline (caps may overhang a little), and resting
+    # on one of its faces.
+    overlap = 1.
+    for i in others:
+        overlap *= max(0., min(hi[i], rest_hi[i]) - max(lo[i], rest_lo[i])) / size[i]
+    inside = overlap >= PNP_CAP_MIN_OVERLAP
+    on_face = (abs(lo[axis] - rest_hi[axis]) <= PNP_CAP_CONTACT
+               or abs(hi[axis] - rest_lo[axis]) <= PNP_CAP_CONTACT)
+    return inside and on_face
+
+
+def _pnp_cap_solids(entries):
+    """Solids of a STEP model that are pick-and-place cover plates (see _is_pnp_cap)."""
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+    from OCP.TopAbs import TopAbs_SOLID
+    from OCP.TopExp import TopExp_Explorer
+    solids = []
+    for shape, transform, _ in entries:
+        explorer = TopExp_Explorer(shape, TopAbs_SOLID)
+        while explorer.More():
+            solid = explorer.Current()
+            box = Bnd_Box()
+            BRepBndLib.Add_s(solid, box, True)
+            if not box.IsVoid():
+                x0, y0, z0, x1, y1, z1 = box.Get()
+                corners = np.array([[x, y, z] for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)])
+                world = corners @ transform[:3, :3].T + transform[:3, 3]
+                solids.append((solid, world.min(axis=0), world.max(axis=0)))
+            explorer.Next()
+    if len(solids) < 2:
+        return []
+    caps = []
+    for index, (solid, lo, hi) in enumerate(solids):
+        others = [(o_lo, o_hi) for j, (_, o_lo, o_hi) in enumerate(solids) if j != index]
+        rest = (np.min([o[0] for o in others], axis=0), np.max([o[1] for o in others], axis=0))
+        if _is_pnp_cap((lo, hi), rest):
+            caps.append(solid)
+    return caps
 
 
 def _merge_arrays(chunks, dtype=np.float32):
@@ -861,7 +938,10 @@ def build_component_parts(snapshot, slot_count, progress=None):
                            bool(getattr(footprint, "exclude_from_pos", False)))
             meshes = loaded[path]
             shelled = len(meshes) > 1 and _metal_shell_model(path)
+            connector = _is_connector(footprint)
             for mesh in meshes:
+                if connector and getattr(mesh, "role", "") == PNP_CAP:
+                    continue  # the pick-and-place cap is removed after assembly
                 metallic, roughness, color = mesh.metallic, mesh.roughness, None
                 if len(meshes) == 1 and metallic >= .5 and not _is_gold(mesh.color):
                     # A one-color model (a whole module or a placeholder export)

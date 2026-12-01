@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.8.10
+
+- **JLC solder-mask colors.** A new **Solder mask** option in the render
+  settings shows the board in any of JLCPCB's standard resist colors: green,
+  purple, red, yellow, blue, white or black. The default is "From the board
+  stackup". Each color brings its own lighter tone over copper and over
+  plated-over (POFV) vias, its own sheen in the ray tracer, and the legend ink
+  JLC prints with it (white, or black on white resist).
+- **Darker, more realistic FR4.** Glass-epoxy cores and prepregs now default to
+  a dark olive (#555500), as a lit laminate looks at a routed or exploded
+  board edge.
+- **No pick-and-place caps on connectors.** Vendor connector models often
+  include the thin cover plate used for vacuum pick-up, such as the square
+  lid on the Molex 501331. It is removed for connectors (references J, P, CN,
+  CON), since the assembled board never has one. Crystal metal lids are kept.
+  Component models re-read their STEP files once to find these plates.
+
 ## 0.8.9
 
 - **Metal USB-C and other connector shells.** KiCad draws the USB-C

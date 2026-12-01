@@ -114,6 +114,18 @@ class RenderDialog(QDialog):
         material.currentIndexChanged.connect(
             lambda index: window.set_material_style(styles[index]) if hasattr(window, "set_material_style") else None)
         form.addRow("Material colors", material)
+        from .finishes import JLC_MASK_COLORS
+        mask = QComboBox()
+        mask_names = (None,) + JLC_MASK_COLORS
+        mask.addItems(["From the board stackup"] + [f"JLC {name.lower()}" for name in JLC_MASK_COLORS])
+        mask.setToolTip("Solder-mask color. JLCPCB's standard resist colors, each with its own "
+                        "lighter tone over copper and over plated-over (POFV) vias, and the legend "
+                        "ink JLC prints on it (black on white resist).")
+        current_mask = window.mask_color() if hasattr(window, "mask_color") else None
+        mask.setCurrentIndex(mask_names.index(current_mask) if current_mask in mask_names else 0)
+        mask.currentIndexChanged.connect(
+            lambda index: window.set_mask_color(mask_names[index]) if hasattr(window, "set_mask_color") else None)
+        form.addRow("Solder mask", mask)
         refine = QCheckBox("Refine edges when the view is still (32× antialiasing)")
         refiner = getattr(window.viewport, "idle_aa", None)
         refine.setChecked(refiner is None or refiner.enabled)

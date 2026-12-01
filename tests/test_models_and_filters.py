@@ -241,3 +241,16 @@ def test_usb_c_receptacle_shell_builds_as_plated_metal(tmp_path, monkeypatch):
     shell = max(meshes, key=lambda m: len(m.triangles))
     assert shell.metallic == 0. and components._shell_grey(shell.color)  # STEP RGB alone: plastic
     assert components._metal_shell_model(_USB_C_STEP)
+
+
+def test_pick_and_place_cap_plate_is_recognised_but_a_body_is_not():
+    body = (np.array([-3.12, -2.73, -2.11]), np.array([3.12, 2.69, 1.49]))
+    cap = (np.array([-1.75, 2.69, -1.76]), np.array([1.75, 2.82, 1.74]))  # Molex 501331 cap
+    assert components._is_pnp_cap(cap, body)
+    floating = (cap[0] + [0, 1., 0], cap[1] + [0, 1., 0])  # not resting on the body
+    assert not components._is_pnp_cap(floating, body)
+    thick = (cap[0], cap[1] + [0, .5, 0])  # a real raised feature, not a film
+    assert not components._is_pnp_cap(thick, body)
+    assert components._is_connector(SimpleNamespace(reference="J6"))
+    assert not components._is_connector(SimpleNamespace(reference="Y3"))  # crystal lids stay
+    assert not components._is_connector(SimpleNamespace(reference="U2"))

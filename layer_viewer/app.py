@@ -934,6 +934,21 @@ class MainWindow(QMainWindow):
         self._refresh_extra_scene(finishes.apply_surface_finish(self.scene, self.snapshot))
         self.viewport.refresh()
 
+    def mask_color(self):
+        from . import finishes
+        return finishes.MASK_OVERRIDE
+
+    def set_mask_color(self, name):
+        """Show the solder mask in a JLC color (None: the board's stackup color)."""
+        from . import finishes
+        if name == finishes.MASK_OVERRIDE:
+            return
+        finishes.set_mask_color(name)
+        if self.scene is None or self.snapshot is None:
+            return
+        self._refresh_extra_scene(finishes.apply_surface_finish(self.scene, self.snapshot))
+        self.viewport.refresh()
+
     def set_all_colors(self, enabled):
         for key, (_, color, _) in self.rows.items():
             color.blockSignals(True)
