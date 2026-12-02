@@ -156,7 +156,7 @@ _P2B_MASK = {"GREEN": ((0x43, 0xa1, 0x42), (0x22, 0x52, 0x1f)),
              # lighter near-black matched photo pixels but read as grey on screen.
              # Over copper: the thinner resist on a trace reads as a charcoal
              # line on photographed black boards, not as the same black.
-             "BLACK": ((0x44, 0x44, 0x40), (0x0e, 0x0e, 0x0d))}
+             "BLACK": ((0x2c, 0x2c, 0x29), (0x0e, 0x0e, 0x0d))}
 _MASK_FAMILY = {NOT_SPECIFIED: "GREEN", "Green": "GREEN", "Light Green": "GREEN",
                 "Saturated Green": "GREEN", "Red": "RED", "Light Red": "RED", "Red/Orange": "RED",
                 "Blue": "BLUE", "Light Blue 1": "BLUE", "Light Blue 2": "BLUE", "Green/Blue": "BLUE",
@@ -234,7 +234,7 @@ def resist_specular(rgb):
 # black resist is satin overall, but over a trace it flows thin and smooth: the
 # pattern shows as glossier lines as the light moves. Other colors keep their
 # coating, whose tone difference already shows the pattern.
-_RESIST_COPPER_SPECULAR = {tuple(round(v / 255, 6) for v in _P2B_MASK["BLACK"][1]): .3}
+_RESIST_COPPER_SPECULAR = {tuple(round(v / 255, 6) for v in _P2B_MASK["BLACK"][1]): .14}
 
 
 def resist_copper_specular(rgb):

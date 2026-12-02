@@ -79,7 +79,7 @@ def test_ray_traced_matte_black_resist_keeps_only_a_faint_sheen():
     # thinner, smoother resist is glossier, so the trace pattern shows.
     assert all("eta" not in lobe for lobe in lobes)
     assert lobes[0]["specular"] == pytest.approx(.04) and lobes[0]["roughness"] == pytest.approx(.6)
-    assert all(lobe["specular"] == pytest.approx(.3) and lobe["roughness"] < .6 for lobe in lobes[1:])
+    assert all(lobe["specular"] == pytest.approx(.14) and lobe["roughness"] < .6 for lobe in lobes[1:])
     # Other resists, and KiCad-style black (no roughness), keep IOR 1.48.
     green = _material(_mesh("mask", material_appearance("mask", "Green")[:3], roughness=.45))["bsdf"]
     assert green["eta"] == pytest.approx(1.48) and "specular" not in green

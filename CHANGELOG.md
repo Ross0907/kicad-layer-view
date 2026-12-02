@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.12
+
+- **Embedded 3D models now load.** KiCad 9 and 10 can store 3D models inside
+  the board file (`kicad-embed://…`). Layer View could not read them, so on
+  boards that use them many parts had no 3D model; on the RP2350B board that
+  was 36 of 60 footprints. They are now decoded from the `.kicad_pcb`, using
+  KiCad's own zstd library and no new dependency. Each is extracted once
+  into the model cache, and the board file is only read.
+- **Black solder mask is deep black again.** 0.8.11 made traces visible under
+  black resist but greyed boards with large copper pours. The resist is back
+  to deep black, with a subtler charcoal satin over copper so the pattern
+  still shows as the light moves.
+
 ## 0.8.11
 
 - **Traces show through black solder mask.** With black resist the ray tracer

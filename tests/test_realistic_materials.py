@@ -115,7 +115,7 @@ def test_resist_uses_pcb2blender_two_tone_colors():
     # Matte black resist is a warm near-black (photographed boards), never 0.
     black = material_appearance("mask", "Black")
     # Over copper it reads as a charcoal line (the trace pattern stays visible).
-    assert _hex(black) == "0e0e0d" and _hex(resist_light_color(black)) == "262624" and black[3] >= .99
+    assert _hex(black) == "0e0e0d" and _hex(resist_light_color(black)) == "1c1c1a" and black[3] >= .99
     assert resist_light_color(material_appearance("mask", "Green", style="kicad")) is None
 
 

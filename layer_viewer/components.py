@@ -212,6 +212,10 @@ def model_environment(project_dir="", environment=None):
 
 
 def resolve_model_path(filename, project_dir="", environment=None):
+    from . import embedded_models
+    if embedded_models.is_embedded(filename):
+        # KiCad 9+ stores these inside the board file itself.
+        return embedded_models.extract(filename, project_dir)
     values = model_environment(project_dir) if environment is None else environment
     value = str(filename)
     # Resolve nested user aliases, bounded for cyclic definitions.

@@ -202,7 +202,8 @@ def test_black_resist_shows_the_copper_pattern():
     from layer_viewer import finishes
     black = finishes.material_appearance("mask", "Black", "realistic")[:3]
     light = finishes.resist_light_color(black)
-    assert max(light) - max(black) > .08  # a charcoal line over copper, not the same black
-    assert finishes.resist_copper_specular(black) > finishes.resist_specular(black) * 4  # glossier
+    # A subtle charcoal line over copper, while the board stays deep black.
+    assert .03 < max(light) - max(black) < .08
+    assert finishes.resist_copper_specular(black) >= finishes.resist_specular(black) * 3  # glossier
     green = finishes.material_appearance("mask", "Green", "realistic")[:3]
     assert finishes.resist_copper_specular(green) is None  # others keep their coating

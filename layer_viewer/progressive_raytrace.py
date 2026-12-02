@@ -268,7 +268,7 @@ def _material(mesh, *, coated=False, capped=False):
                       "bsdf_0": opaque,
                       "bsdf_1": {"type": "principled", "metallic": 0., **over,
                                  "base_color": {"type": "rgb", "value": _linear(light).tolist()},
-                                 "roughness": roughness * (.55 if copper_specular is not None else .8)}}
+                                 "roughness": roughness * (.7 if copper_specular is not None else .8)}}
             from .finishes import resist_cap_color
             if capped:
                 # Tented POFV caps: thinner resist again, a faint light dot.
