@@ -26,7 +26,10 @@ log = logging.getLogger(__name__)
 # drag uses a new size only once the worker has prepared it.
 MOTION_SCALE = .5
 MOTION_SCALE_STEPS = (.25, .35, .5, .625, .75)
-MOTION_FRAME_S = 1 / 30
+# 13.3 ms of tracing per frame: with about 3 ms of display and hand-off, drags
+# reach the screen at 60 fps or more. A 1/30 s budget raised the motion size
+# after the first drag until frames took 33 ms (30-40 fps).
+MOTION_FRAME_S = 1 / 75
 MOTION_SAMPLES = 1
 # Frames right after a size change include kernel recording; never judge them.
 MOTION_WARMUP_FRAMES = 2

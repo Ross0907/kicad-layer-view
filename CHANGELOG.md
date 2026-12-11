@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.13
+
+- **Ray-traced dragging holds 60 fps.** While the view moves, the ray tracer
+  sizes its motion frames for 60 fps or more instead of 30. Before, it raised
+  the motion resolution after the first drag until frames took 33 ms, so
+  later drags ran at 30-40 fps. The still, refined image is unchanged.
+- **Faster solder-mask meshing.** The board-wide mask is now split by copper
+  in tiles on several threads instead of one: about 11.5 s down to 9-10 s per
+  side on a 10-layer board, with the same mesh and no seams. The mask was the
+  last layer to finish, so the board appears sooner.
+
 ## 0.8.12
 
 - **Embedded 3D models now load.** KiCad 9 and 10 can store 3D models inside

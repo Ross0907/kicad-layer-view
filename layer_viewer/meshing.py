@@ -505,7 +505,9 @@ def coated_slab_arrays(geom: BaseGeometry, z_bottom: float, thickness: float,
     islands = list(iter_polygons(geom))
     if not islands:
         return None
-    if len(islands) < 2 or shapely.get_num_coordinates(geom) < COATED_SPLIT_VERTICES:
+    # One dominant island (a board-wide mask) is tiled instead of grouped.
+    if (len(islands) < 2 or shapely.get_num_coordinates(geom) < COATED_SPLIT_VERTICES
+            or _tile_partition(islands, coatings)):
         return _coated_slab_arrays(geom, islands, z_bottom, thickness, coatings, check_cancel, smooth)
     from concurrent.futures import ThreadPoolExecutor
     groups = _island_groups(islands, COATED_THREADS)
@@ -523,7 +525,7 @@ def coated_slab_arrays(geom: BaseGeometry, z_bottom: float, thickness: float,
     def mesh_group(index):
         group = groups[index]
         return _coated_slab_arrays(group, list(iter_polygons(group)), z_bottom, thickness,
-                                   own_coatings(index), check_cancel, smooth)
+                                   own_coatings(index), check_cancel, smooth, tile=False)
 
     with ThreadPoolExecutor(len(groups), thread_name_prefix="coated-foil") as pool:
         results = [r for r in pool.map(mesh_group, range(len(groups))) if r is not None]
@@ -551,20 +553,17 @@ def _piece_tiles(pieces):
     return result
 
 
-def _coated_slab_arrays(geom, islands, z_bottom, thickness, coatings, check_cancel, smooth):
-    names = tuple(coatings)
-    # Partition the whole layer once per coating. Two overlays of the complete
-    # foil are far cheaper than hundreds of per-island overlays against the
-    # board-sized mask, and they node shared boundaries identically.
+def _partition(geom, coatings, check_cancel, prepared=True):
+    """``{flags: region}``: ``geom`` split by every coating (bit i = coating i covers)."""
     groups = {0: geom}
     for index, mask in enumerate(coatings.values()):
         if check_cancel is not None:
             check_cancel()
         partition = {}
         for flags, region in groups.items():
-            if mask.covers(region):
+            if prepared and mask.covers(region):
                 partition[flags | (1 << index)] = region
-            elif mask.disjoint(region):
+            elif prepared and mask.disjoint(region):
                 partition[flags] = region
             else:
                 for part, covered in ((shapely.intersection(region, mask), 1 << index),
@@ -572,11 +571,79 @@ def _coated_slab_arrays(geom, islands, z_bottom, thickness, coatings, check_canc
                     if not part.is_empty:
                         partition[flags | covered] = part
         groups = partition
+    return groups
+
+
+# A single region with more vertices than this (a board-wide solder mask) is
+# partitioned in TILE_GRID x TILE_GRID tiles on threads: GEOS overlays run one
+# core each and release the GIL.
+TILED_PARTITION_VERTICES = 40_000
+TILE_GRID = 4
+
+
+def _tile_partition(islands, coatings):
+    """One island dominates and the overlay against the coatings is large."""
+    sizes = shapely.get_num_coordinates(islands)
+    work = int(sizes.sum()) + sum(int(shapely.get_num_coordinates(mask)) for mask in coatings.values())
+    return work > TILED_PARTITION_VERTICES and sizes.max() * 2 > sizes.sum()
+
+
+def _tiled_partition(geom, coatings, check_cancel):
+    """``_partition`` per tile, in parallel. Returns ``(groups list, cut xs, cut ys)``."""
+    from concurrent.futures import ThreadPoolExecutor
+    x0, y0, x1, y1 = geom.bounds
+    xs = np.linspace(x0, x1, TILE_GRID + 1)
+    ys = np.linspace(y0, y1, TILE_GRID + 1)
+    # Cuts sit exactly on these coordinates; outer edges are padded so the
+    # board boundary is never cut.
+    edges_x = [x0 - 1.] + list(xs[1:-1]) + [x1 + 1.]
+    edges_y = [y0 - 1.] + list(ys[1:-1]) + [y1 + 1.]
+    boxes = [shapely.box(edges_x[i], edges_y[j], edges_x[i + 1], edges_y[j + 1])
+             for i in range(TILE_GRID) for j in range(TILE_GRID)]
+    encoded = {name: shapely.to_wkb(mask) for name, mask in coatings.items()}
+
+    def tile(box):
+        if check_cancel is not None:
+            check_cancel()
+        region = shapely.intersection(geom, box)
+        if region.is_empty:
+            return {}
+        # Each thread clips its own copies: prepared GEOS indexes are not
+        # thread-safe, and clipped coatings make the overlays small.
+        local = {name: shapely.intersection(shapely.from_wkb(data), box) for name, data in encoded.items()}
+        return _partition(region, local, None, prepared=False)
+
+    with ThreadPoolExecutor(min(COATED_THREADS * 2, len(boxes)), thread_name_prefix="mask-tiles") as pool:
+        results = list(pool.map(tile, boxes))
+    return results, np.asarray(edges_x[1:-1]), np.asarray(edges_y[1:-1])
+
+
+def _snap_to_cuts(points, values, cuts, tolerance=1e-7):
+    """Move coordinates within ``tolerance`` of a tile cut exactly onto it."""
+    if not len(cuts):
+        return np.zeros(len(points), dtype=bool)
+    nearest = cuts[np.abs(values[:, None] - cuts[None, :]).argmin(axis=1)]
+    near = np.abs(values - nearest) <= tolerance
+    values[near] = nearest[near]
+    return near
+
+
+def _coated_slab_arrays(geom, islands, z_bottom, thickness, coatings, check_cancel, smooth, tile=True):
+    names = tuple(coatings)
+    # Partition the whole layer once per coating. Two overlays of the complete
+    # foil are far cheaper than hundreds of per-island overlays against the
+    # board-sized mask, and they node shared boundaries identically.
+    cut_x = cut_y = None
+    if tile and _tile_partition(islands, coatings):
+        tiles, cut_x, cut_y = _tiled_partition(geom, coatings, check_cancel)
+    else:
+        tiles = [_partition(geom, coatings, check_cancel)]
     pieces, piece_flags = [], []
-    for flags, region in groups.items():
-        polygons = list(iter_polygons(region))
-        pieces.extend(polygons)
-        piece_flags.extend([flags] * len(polygons))
+    for groups in tiles:
+        for flags, region in groups.items():
+            polygons = list(iter_polygons(region))
+            pieces.extend(polygons)
+            piece_flags.extend([flags] * len(polygons))
     if check_cancel is not None:
         check_cancel()
     # Each piece lies inside exactly one original island; islands never share area.
@@ -603,6 +670,12 @@ def _coated_slab_arrays(geom, islands, z_bottom, thickness, coatings, check_canc
     # Weld within each original copper island only: separate islands that
     # touch at one point must not become a non-manifold vertex.
     raw, island = np.concatenate(points), np.concatenate(owners)
+    if cut_x is not None:
+        # Both sides of a tile cut must weld: put their vertices exactly on it
+        # and let conform() check the loose edges there.
+        raw = np.array(raw, dtype=np.float64)
+        on_cut = _snap_to_cuts(raw, raw[:, 0], cut_x) | _snap_to_cuts(raw, raw[:, 1], cut_y)
+        seams = [np.concatenate(seams) | on_cut]
     order = np.lexsort((raw[:, 1], raw[:, 0], island))
     ordered, ordered_island = raw[order], island[order]
     keep = np.ones(len(order), dtype=bool)

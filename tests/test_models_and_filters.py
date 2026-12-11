@@ -133,6 +133,45 @@ def test_mask_faces_over_capped_vias_are_tagged():
     assert not (coverage["Cap"].astype(bool) & ~coverage["Cu"].astype(bool)).any()
 
 
+def _top_face_stats(points, triangles, coverage):
+    v = points[triangles]
+    nz = np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0])[:, 2]
+    up = nz > 1e-12
+    area = .5 * np.abs(nz)
+    return up, area
+
+
+def test_tiled_mask_partition_matches_the_untiled_one_without_seam_cracks(monkeypatch):
+    # A board-wide mask is partitioned in tiles on threads; both sides of every
+    # cut must weld, so the top surface has no open edge along a cut.
+    import shapely
+    from shapely.geometry import box
+    from layer_viewer import meshing
+    tracks = [SimpleNamespace(layer="F.Cu", start=(1. + .37 * i, .5), end=(1. + .37 * i, 19.5),
+                              mid=None, width_mm=.2) for i in range(48)]
+    task = {"layer_id": "F.Cu", "tracks": tracks, "polys": [], "vias": [],
+            "outline": box(0, 0, 20, 20), "pad_holes": shapely.Polygon(),
+            "mask": box(0, 0, 20, 20).difference(box(9.03, 9.03, 10.97, 10.97)),
+            "front": True, "z_bottom": 1.6, "thickness": .015}
+    results = {}
+    for name, limit in (("untiled", 10 ** 12), ("tiled", 1)):
+        monkeypatch.setattr(meshing, "TILED_PARTITION_VERTICES", limit)
+        results[name] = meshing.mesh_mask_layer(task)
+    stats = {}
+    for name, (points, triangles, normals, coverage) in results.items():
+        up, area = _top_face_stats(points, triangles, coverage)
+        cu = coverage["Cu"]
+        top = triangles[up]
+        edges = np.sort(np.concatenate([top[:, [0, 1]], top[:, [1, 2]], top[:, [2, 0]]]), axis=1)
+        unique, counts = np.unique(edges, axis=0, return_counts=True)
+        loose = unique[counts == 1]
+        length = np.linalg.norm(points[loose[:, 0], :2] - points[loose[:, 1], :2], axis=1).sum()
+        stats[name] = (area[up].sum(), area[up & (cu >= 1)].sum(), length)
+    for untiled, tiled in zip(stats["untiled"], stats["tiled"]):
+        assert tiled == pytest.approx(untiled, rel=1e-9)
+    assert stats["tiled"][2] == pytest.approx(80. + 4 * 1.94, rel=1e-9)  # outline + aperture only
+
+
 def test_copper_windings_show_copper_not_the_gold_of_plated_pins():
     from layer_viewer.finishes import COPPER_PART_COLOR, GOLD_PART_COLOR
     winding = (.78, .53, .42)  # Würth WE-TI 744745 inductor winding (hopper board)

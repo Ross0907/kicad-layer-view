@@ -432,9 +432,9 @@ def test_motion_size_is_held_for_a_drag_and_adapts_between_drags_on_steady_frame
         frame = np.zeros((height, width), np.uint32)
         # Fast frames never change the size during the drag...
         for _ in range(8):
-            controller._frame(controller._revision, frame, _motion_info(.02))
+            controller._frame(controller._revision, frame, _motion_info(.008))
         assert controller.motion_scale == .5
-        # ...only between drags (wants .5 * sqrt(1/30 / .02) = .645: one step).
+        # ...only between drags (wants .5 * sqrt(1/75 / .008) = .645: one step).
         controller._adapt_motion_scale()
         assert controller.motion_scale == .625
         assert controller._motion_times == []
@@ -448,7 +448,7 @@ def test_motion_size_is_held_for_a_drag_and_adapts_between_drags_on_steady_frame
         controller._frame(controller._revision, frame, _motion_info(2.))
         assert controller._motion_times == []
         # The median ignores a single slow outlier.
-        for seconds in (.03, .5, .03, .03):
+        for seconds in (.012, .2, .012, .012):
             controller._frame(controller._revision, slow, _motion_info(seconds))
         controller._adapt_motion_scale()
         assert controller.motion_scale == .625
@@ -456,7 +456,7 @@ def test_motion_size_is_held_for_a_drag_and_adapts_between_drags_on_steady_frame
         controller._motion_times = [.5, .5]
         controller._adapt_motion_scale()
         assert controller.motion_scale == .625
-        controller._motion_times = [.07, .07, .07]  # wants .43: one step down
+        controller._motion_times = [.028, .028, .028]  # wants .43: one step down
         controller._adapt_motion_scale()
         assert controller.motion_scale == .5
     finally:
@@ -807,13 +807,13 @@ def test_motion_scale_goes_straight_to_the_wanted_step():
     app = QApplication.instance() or QApplication([])
     controller, viewport = _controller()
     try:
-        controller._motion_times = [.002] * 3  # wants 2.0: the largest step
+        controller._motion_times = [.0008] * 3  # wants 2.0: the largest step
         controller._adapt_motion_scale()
         assert controller.motion_scale == .75
-        controller._motion_times = [.5] * 3  # wants .19: the smallest step
+        controller._motion_times = [.2] * 3  # wants .19: the smallest step
         controller._adapt_motion_scale()
         assert controller.motion_scale == .25
-        controller._motion_times = [.004] * 3  # wants .72: .625, never past it
+        controller._motion_times = [.0016] * 3  # wants .72: .625, never past it
         controller._adapt_motion_scale()
         assert controller.motion_scale == .625
     finally:
